@@ -33,7 +33,9 @@ class AlignTest(unittest.TestCase):
                 cur += len(tok) + 1
             return out
 
-        lines = align_emissions(drafts, prepared, emission, tokenizer, fake_aligner, audio_duration=4.0)
+        lines = align_emissions(
+            drafts, prepared, emission, tokenizer, fake_aligner, audio_duration=4.0, use_windows=True
+        )
         self.assertEqual(len(lines), 2)
         self.assertEqual(lines[0].romanized, "Hitori de")
         self.assertEqual(lines[0].section, "Verse 1")

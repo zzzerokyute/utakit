@@ -62,18 +62,25 @@ class LyricsTest(unittest.TestCase):
         self.assertEqual(drafts[0].end, 26.9)
         self.assertEqual(drafts[1].text, "鳴る")
 
-    def test_fetch_lrclib_prefers_synced_lyrics(self) -> None:
-        payload = {
-            "duration": 258,
-            "plainLyrics": "plain line",
-            "syncedLyrics": "[00:05.50] 涙流すことすら無いまま\n[00:18.70] さよならだ",
+    def test_fetch_lrclib_prefers_native_script_and_skips_romaji_when_ja(self) -> None:
+        romaji_entry = {
+            "duration": 257,
+            "syncedLyrics": "[00:02.17] Namida nagasu koto sura nai mama\n[00:07.20] Sugoshita hibi",
         }
-        with patch("yt2karaoke.lyrics._lrclib_get_json", return_value=payload):
-            drafts = fetch_lrclib_lyrics("Probably", "YOASOBI", 258.0)
+        ja_entry = {
+            "duration": 259,
+            "syncedLyrics": "[00:02.40] 涙流すことすら無いまま\n[00:07.60] 過ごした⽇々の痕⼀つも残さずに",
+        }
+        with patch("yt2karaoke.lyrics._lrclib_get_json", side_effect=[romaji_entry, [romaji_entry, ja_entry]]):
+            drafts = fetch_lrclib_lyrics("Probably", "YOASOBI", 258.0, expected_language="ja")
         self.assertIsNotNone(drafts)
         assert drafts is not None
-        self.assertEqual(len(drafts), 2)
-        self.assertEqual(drafts[0].start, 5.5)
+        self.assertEqual(drafts[0].text, "涙流すことすら無いまま")
+        # NFKC normalized Kangxi radicals (⽇ -> 日, ⼀ -> 一)
+        self.assertEqual(drafts[1].text, "過ごした日々の痕一つも残さずに")
+
+        with patch("yt2karaoke.lyrics._lrclib_get_json", side_effect=[romaji_entry, [romaji_entry]]):
+            self.assertIsNone(fetch_lrclib_lyrics("Probably", "YOASOBI", 258.0, expected_language="ja"))
 
     def test_fetch_lrclib_handles_network_error(self) -> None:
         with patch("yt2karaoke.lyrics._lrclib_get_json", side_effect=TimeoutError("timed out")):

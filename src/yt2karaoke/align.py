@@ -118,13 +118,15 @@ def align_emissions(
     tokenizer,
     aligner,
     audio_duration: float,
+    *,
+    use_windows: bool = False,
 ) -> tuple[LyricLine, ...]:
     num_frames = int(emission.shape[1])
     if num_frames <= 0 or audio_duration <= 0.0:
         return ()
     frame_duration = audio_duration / num_frames
 
-    windowed = bool(drafts) and all(d.start is not None for d in drafts)
+    windowed = use_windows and bool(drafts) and all(d.start is not None for d in drafts)
     lines: list[LyricLine] = []
 
     if windowed:

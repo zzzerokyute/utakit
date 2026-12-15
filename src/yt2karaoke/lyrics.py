@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -41,13 +42,41 @@ class AcquiredLyrics:
 
 
 def detect_language_from_text(text: str) -> str | None:
-    if any("\u3040" <= ch <= "\u30ff" for ch in text):
+    normalized = unicodedata.normalize("NFKC", text)
+    kana = 0
+    hangul = 0
+    cjk = 0
+    letters = 0
+    for ch in normalized:
+        if "\u3040" <= ch <= "\u30ff":
+            kana += 1
+            letters += 1
+        elif "\uac00" <= ch <= "\ud7af":
+            hangul += 1
+            letters += 1
+        elif "\u4e00" <= ch <= "\u9fff":
+            cjk += 1
+            letters += 1
+        elif ch.isalpha():
+            letters += 1
+    if letters == 0:
+        return None
+    if kana / letters >= 0.15:
         return "ja"
-    if any("\uac00" <= ch <= "\ud7af" for ch in text):
+    if hangul / letters >= 0.15:
         return "ko"
-    if any("\u4e00" <= ch <= "\u9fff" for ch in text):
+    if cjk / letters >= 0.15 and kana / letters < 0.05 and hangul / letters < 0.05:
         return "zh"
     return None
+
+
+def script_matches_language(text: str, language: str) -> bool:
+    lang = language.strip().lower()
+    if lang in ("ja", "ko"):
+        return detect_language_from_text(text) == lang
+    if lang in ("zh", "yue"):
+        return detect_language_from_text(text) == "zh"
+    return True
 
 
 def _parse_lrc_timestamp(match: re.Match[str]) -> float:
@@ -59,9 +88,10 @@ def _parse_lrc_timestamp(match: re.Match[str]) -> float:
 
 
 def parse_lyrics_text(raw: str) -> tuple[LyricDraft, ...]:
+    normalized = unicodedata.normalize("NFKC", raw)
     drafts: list[LyricDraft] = []
     current_section: str | None = None
-    for raw_line in raw.splitlines():
+    for raw_line in normalized.splitlines():
         line = raw_line.strip()
         if not line:
             continue
@@ -81,7 +111,6 @@ def parse_lyrics_text(raw: str) -> tuple[LyricDraft, ...]:
             continue
         drafts.append(LyricDraft(text=line, section=current_section))
 
-    # If synced LRC lines exist, sort by start and fill end timestamps from next start
     if drafts and any(d.start is not None for d in drafts):
         synced = [d for d in drafts if d.start is not None]
         synced.sort(key=lambda d: d.start or 0.0)
@@ -102,10 +131,27 @@ def _lrclib_get_json(url: str, *, timeout: float) -> object:
         return json.loads(response.read().decode("utf-8"))
 
 
-def _pick_lrclib_record(records: list[dict], duration: float | None) -> dict | None:
-    usable = [r for r in records if isinstance(r, dict) and (r.get("syncedLyrics") or r.get("plainLyrics"))]
+def _record_text(record: dict) -> str:
+    return (record.get("syncedLyrics") or record.get("plainLyrics") or "").strip()
+
+
+def _pick_lrclib_record(
+    records: list[dict],
+    duration: float | None,
+    expected_language: str | None = None,
+) -> dict | None:
+    usable = [r for r in records if isinstance(r, dict) and _record_text(r)]
     if not usable:
         return None
+    if expected_language:
+        usable = [r for r in usable if script_matches_language(_record_text(r), expected_language)]
+        if not usable:
+            return None
+    else:
+        native = [r for r in usable if detect_language_from_text(_record_text(r)) is not None]
+        if native:
+            usable = native
+
     if duration is not None:
         close = [
             r for r in usable
@@ -113,7 +159,6 @@ def _pick_lrclib_record(records: list[dict], duration: float | None) -> dict | N
         ]
         if close:
             usable = close
-    # Prefer records with syncedLyrics
     synced = [r for r in usable if isinstance(r.get("syncedLyrics"), str) and r["syncedLyrics"].strip()]
     return synced[0] if synced else usable[0]
 
@@ -123,8 +168,10 @@ def fetch_lrclib_lyrics(
     artist: str | None,
     duration: float | None = None,
     *,
+    expected_language: str | None = None,
     timeout: float = 10.0,
 ) -> tuple[LyricDraft, ...] | None:
+    candidates: list[dict] = []
     try:
         if artist:
             params = {"track_name": title, "artist_name": artist}
@@ -134,12 +181,7 @@ def fetch_lrclib_lyrics(
             try:
                 data = _lrclib_get_json(url, timeout=timeout)
                 if isinstance(data, dict):
-                    picked = _pick_lrclib_record([data], duration)
-                    if picked:
-                        raw = picked.get("syncedLyrics") or picked.get("plainLyrics") or ""
-                        parsed = parse_lyrics_text(raw)
-                        if parsed:
-                            return parsed
+                    candidates.append(data)
             except urllib.error.HTTPError:
                 pass
 
@@ -147,12 +189,13 @@ def fetch_lrclib_lyrics(
         search_url = f"https://lrclib.net/api/search?{urllib.parse.urlencode({'q': query})}"
         results = _lrclib_get_json(search_url, timeout=timeout)
         if isinstance(results, list):
-            picked = _pick_lrclib_record(results, duration)
-            if picked:
-                raw = picked.get("syncedLyrics") or picked.get("plainLyrics") or ""
-                parsed = parse_lyrics_text(raw)
-                if parsed:
-                    return parsed
+            candidates.extend(r for r in results if isinstance(r, dict))
+
+        picked = _pick_lrclib_record(candidates, duration, expected_language=expected_language)
+        if picked:
+            parsed = parse_lyrics_text(_record_text(picked))
+            if parsed:
+                return parsed
     except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, ValueError, OSError):
         return None
     return None
@@ -214,22 +257,19 @@ def acquire_lyrics(
         return AcquiredLyrics(lines=drafts, source="file", language=lang, language_probability=prob)
 
     if fetch_lyrics:
-        lrclib_drafts = fetch_lrclib_lyrics(title, artist, duration)
+        audio_lang, audio_prob = detect_language(wav_file)
+        lrclib_drafts = fetch_lrclib_lyrics(
+            title,
+            artist,
+            duration,
+            expected_language=audio_lang,
+        )
         if lrclib_drafts:
-            text_lang = detect_language_from_text("\n".join(d.text for d in lrclib_drafts))
-            if text_lang:
-                return AcquiredLyrics(
-                    lines=lrclib_drafts,
-                    source="lrclib",
-                    language=text_lang,
-                    language_probability=1.0,
-                )
-            lang, prob = detect_language(wav_file)
             return AcquiredLyrics(
                 lines=lrclib_drafts,
                 source="lrclib",
-                language=lang,
-                language_probability=prob,
+                language=audio_lang,
+                language_probability=audio_prob,
             )
 
     transcript = transcribe(wav_file)
