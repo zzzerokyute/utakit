@@ -57,3 +57,24 @@ class ExportTest(unittest.TestCase):
             paths = write_exports(song, Path(raw), ("lrc", "ass", "vtt"), translation_lang="en")
             self.assertEqual([p.name for p in paths], ["lyrics.lrc", "lyrics.ass", "lyrics.vtt"])
             self.assertTrue(all(p.is_file() for p in paths))
+
+    def test_exports_suppress_duplicate_romanized_and_translation(self) -> None:
+        dup_song = song_from_info(
+            {"id": "abc", "title": "Test", "artist": "Artist"},
+            source_url="https://example.test",
+            thumbnail=None,
+            language="en",
+            lines=(
+                LyricLine(
+                    text="Hello world",
+                    romanized="Hello world",
+                    start=0.0,
+                    end=1.0,
+                    translation=(("en", "Hello world"),),
+                    words=(TimedWord("Hello", 0.0, 0.5), TimedWord("world", 0.5, 1.0)),
+                ),
+            ),
+        )
+        self.assertEqual(export_lrc(dup_song, translation_lang="en").count("Hello world"), 0)  # word-tagged only
+        self.assertEqual(export_ass(dup_song, translation_lang="en").count("Dialogue:"), 1)
+        self.assertEqual(export_vtt(dup_song, translation_lang="en").count("Hello world"), 1)

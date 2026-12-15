@@ -295,12 +295,19 @@ def tokenize_and_romanize_line(
     return tuple((word, None, None) for word in cleaned.split())
 
 
-def format_line_romanized(words: tuple[TimedWord, ...]) -> str | None:
+def format_line_romanized(
+    words: tuple[TimedWord, ...],
+    *,
+    original_text: str | None = None,
+) -> str | None:
     parts = [w.romanized for w in words if w.romanized]
     if not parts:
         return None
     joined = " ".join(parts)
-    return joined[0].upper() + joined[1:]
+    formatted = joined[0].upper() + joined[1:]
+    if original_text is not None and formatted.strip().lower() == original_text.strip().lower():
+        return None
+    return formatted
 
 
 def romanize_lines(lines: tuple[LyricLine, ...], language: str | None) -> tuple[LyricLine, ...]:
@@ -326,7 +333,7 @@ def romanize_lines(lines: tuple[LyricLine, ...], language: str | None) -> tuple[
                 start=line.start,
                 end=line.end,
                 words=words,
-                romanized=format_line_romanized(words),
+                romanized=format_line_romanized(words, original_text=line.text),
                 translation=line.translation,
                 section=line.section,
             )

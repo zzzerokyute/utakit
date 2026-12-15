@@ -49,11 +49,11 @@ def export_lrc(song: Song, *, translation_lang: str | None = None) -> str:
             out.append(f"{stamp}{joiner.join(parts)}")
         else:
             out.append(f"{stamp}{line.text}")
-        if line.romanized:
+        if line.romanized and line.romanized.strip().lower() != line.text.strip().lower():
             out.append(f"{stamp}{line.romanized}")
         if translation_lang:
             trans = dict(line.translation).get(translation_lang)
-            if trans:
+            if trans and trans.strip().lower() != line.text.strip().lower():
                 out.append(f"{stamp}{trans}")
     return "\n".join(out) + "\n"
 
@@ -95,11 +95,11 @@ def export_ass(song: Song, *, translation_lang: str | None = None) -> str:
             dur_cs = max(1, int(round((line.end - line.start) * 100)))
             kara_text = f"{{\\k{dur_cs}}}{line.text}"
         events.append(f"Dialogue: 0,{s_str},{e_str},Original,,0,0,0,,{kara_text}")
-        if line.romanized:
+        if line.romanized and line.romanized.strip().lower() != line.text.strip().lower():
             events.append(f"Dialogue: 0,{s_str},{e_str},Romanized,,0,0,0,,{line.romanized}")
         if translation_lang:
             trans = dict(line.translation).get(translation_lang)
-            if trans:
+            if trans and trans.strip().lower() != line.text.strip().lower():
                 events.append(f"Dialogue: 0,{s_str},{e_str},Translation,,0,0,0,,{trans}")
     return "\n".join(header + events) + "\n"
 
@@ -109,11 +109,11 @@ def export_vtt(song: Song, *, translation_lang: str | None = None) -> str:
     for line in song.lines:
         cues.append(f"{_fmt_vtt_time(line.start)} --> {_fmt_vtt_time(line.end)}")
         cues.append(line.text)
-        if line.romanized:
+        if line.romanized and line.romanized.strip().lower() != line.text.strip().lower():
             cues.append(line.romanized)
         if translation_lang:
             trans = dict(line.translation).get(translation_lang)
-            if trans:
+            if trans and trans.strip().lower() != line.text.strip().lower():
                 cues.append(trans)
         cues.append("")
     return "\n".join(cues)

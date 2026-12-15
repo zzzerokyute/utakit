@@ -50,9 +50,10 @@ class RomanizeTest(unittest.TestCase):
         self.assertEqual(align_text_for_ctc(TimedWord("一人", 0.0, 0.5, romanized="hitori"), "ja"), "hitori")
         self.assertEqual(align_text_for_ctc(TimedWord("Don't!", 0.0, 0.5), "en"), "don't")
 
-    def test_format_line_romanized_capitalizes(self) -> None:
+    def test_format_line_romanized_capitalizes_and_suppresses_duplicates(self) -> None:
         words = (
             TimedWord("一人", 0.0, 0.3, romanized="hitori"),
             TimedWord("で", 0.3, 0.5, romanized="de"),
         )
-        self.assertEqual(format_line_romanized(words), "Hitori de")
+        self.assertEqual(format_line_romanized(words, original_text="一人で"), "Hitori de")
+        self.assertIsNone(format_line_romanized(words, original_text="Hitori de"))

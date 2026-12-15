@@ -155,7 +155,7 @@ def align_emissions(
                     start=words[0].start,
                     end=words[-1].end,
                     words=words,
-                    romanized=format_line_romanized(words),
+                    romanized=format_line_romanized(words, original_text=draft.text),
                     section=draft.section,
                 )
             )
@@ -186,7 +186,7 @@ def align_emissions(
                     start=words[0].start,
                     end=words[-1].end,
                     words=words,
-                    romanized=format_line_romanized(words),
+                    romanized=format_line_romanized(words, original_text=draft.text),
                     section=draft.section,
                 )
             )
@@ -300,7 +300,7 @@ def align_lines_fallback(
                 start=w_tuple[0].start,
                 end=w_tuple[-1].end,
                 words=w_tuple,
-                romanized=format_line_romanized(w_tuple),
+                romanized=format_line_romanized(w_tuple, original_text=draft.text),
                 section=draft.section,
             )
         )
