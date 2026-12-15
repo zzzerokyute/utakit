@@ -9,6 +9,7 @@ dependencies = [
     "fugashi>=1.5.2",
     "pypinyin>=0.55.0",
     "torch>=2.6",
+    "torchaudio>=2.11.1",
     "transformers>=4.46",
     "unidic-lite>=1.0.8",
     "yt-dlp>=2026.12.12",
