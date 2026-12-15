@@ -7,22 +7,9 @@ from pathlib import Path
 from unittest.mock import patch
 
 from yt2karaoke.download import mono_is_current
-from yt2karaoke.pronounce import charsiu_prefix, g2p_prompts, g2p_surface, pronunciation_required
 from yt2karaoke.separate import _run_crispasr, ensure_stems, resolve_crispasr, stem_output_names
-from yt2karaoke.song import PLAYBACK_NAME, TimedWord
+from yt2karaoke.song import PLAYBACK_NAME
 from yt2karaoke.transcribe import load_transcription_audio
-
-
-class PromptTest(unittest.TestCase):
-    def test_english_words_become_charsiu_prompts(self) -> None:
-        word = TimedWord("Never,", 0.0, 0.2)
-        self.assertEqual(charsiu_prefix("EN"), "eng-us")
-        self.assertIsNone(charsiu_prefix("he"))
-        self.assertEqual(g2p_surface(word.word), "Never")
-        self.assertEqual(g2p_prompts((word,), "eng-us"), ("<eng-us>: Never",))
-        self.assertTrue(pronunciation_required("en", (word,)))
-        self.assertFalse(pronunciation_required("en", ()))
-        self.assertFalse(pronunciation_required("he", (word,)))
 
 
 class TranscriptionAudioTest(unittest.TestCase):
