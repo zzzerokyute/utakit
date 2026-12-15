@@ -1,4 +1,4 @@
-"""Word timestamps and the detected language from the 16 kHz mono wav."""
+"""Word timestamps and the detected language from the 16 kHz mono vocal."""
 
 from __future__ import annotations
 

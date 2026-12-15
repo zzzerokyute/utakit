@@ -14,6 +14,7 @@ from yt2karaoke.separate import ensure_stems
 from yt2karaoke.song import (
     INSTRUMENTAL_NAME,
     RECORD_NAME,
+    TRANSCRIPTION_NAME,
     VOCALS_NAME,
     load_song,
     require_id,
@@ -42,6 +43,7 @@ def run(url: str, data_dir: Path, *, force: bool, translate_to: str | None = Non
         return directory / RECORD_NAME
     directory.mkdir(parents=True, exist_ok=True)
     ensure_audio(url, directory)
+    ensure_stems(directory)
     ensure_mono(directory)
     thumbnail = ensure_thumbnail(info.get("thumbnail"), directory)
     if existing and existing.language:
@@ -50,12 +52,11 @@ def run(url: str, data_dir: Path, *, force: bool, translate_to: str | None = Non
         language_probability = existing.language_probability
         translation = dict(existing.translation)
     else:
-        transcript = transcribe(directory / "audio.16k.wav")
+        transcript = transcribe(directory / TRANSCRIPTION_NAME)
         words = transcript.words
         language = transcript.language
         language_probability = transcript.language_probability
         translation = {}
-    ensure_stems(directory)
     if pronunciation_required(language, words) and any(word.pronunciation is None for word in words):
         words = pronounce(words, language)
     if target and target not in translation:

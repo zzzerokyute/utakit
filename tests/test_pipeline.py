@@ -1,7 +1,9 @@
+import os
 import tempfile
 import unittest
 from pathlib import Path
 
+from yt2karaoke.download import mono_is_current
 from yt2karaoke.pronounce import charsiu_prefix, g2p_prompts, g2p_surface, pronunciation_required
 from yt2karaoke.separate import ensure_stems, stem_output_names
 from yt2karaoke.song import PLAYBACK_NAME, TimedWord
@@ -25,6 +27,21 @@ class PromptTest(unittest.TestCase):
         self.assertEqual(madlad_prompt("EN", "0 1"), "<2en> 0 1")
         with self.assertRaises(ValueError):
             require_target("../en")
+
+
+class MonoTest(unittest.TestCase):
+    def test_mono_rebuilds_when_the_vocal_is_newer(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            directory = Path(raw)
+            vocal = directory / "vocals.wav"
+            mono = directory / "audio.16k.wav"
+            vocal.write_bytes(b"v")
+            mono.write_bytes(b"m")
+            os.utime(vocal, (1_000, 1_000))
+            os.utime(mono, (2_000, 2_000))
+            self.assertTrue(mono_is_current(vocal, mono))
+            os.utime(vocal, (3_000, 3_000))
+            self.assertFalse(mono_is_current(vocal, mono))
 
 
 class StemTest(unittest.TestCase):

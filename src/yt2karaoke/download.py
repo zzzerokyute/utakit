@@ -1,4 +1,4 @@
-"""Download playback audio, a 16 kHz mono wav, and a cover image."""
+"""Download the mix, build a 16 kHz mono vocal for transcription, and save a cover."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import shutil
 import urllib.request
 from pathlib import Path
 
-from yt2karaoke.song import PLAYBACK_NAME, TRANSCRIPTION_NAME, cover_suffix
+from yt2karaoke.song import PLAYBACK_NAME, TRANSCRIPTION_NAME, VOCALS_NAME, cover_suffix
 
 
 def fetch_info(url: str) -> dict:
@@ -44,13 +44,17 @@ def ensure_audio(url: str, directory: Path) -> Path:
     return target
 
 
+def mono_is_current(source: Path, target: Path) -> bool:
+    return target.is_file() and target.stat().st_mtime_ns > source.stat().st_mtime_ns
+
+
 def ensure_mono(directory: Path) -> Path:
     target = directory / TRANSCRIPTION_NAME
-    if target.is_file():
-        return target
-    source = directory / PLAYBACK_NAME
+    source = directory / VOCALS_NAME
     if not source.is_file():
         raise FileNotFoundError(f"missing {source}")
+    if mono_is_current(source, target):
+        return target
     temporary = directory / ".audio.16k.wav.tmp"
     try:
         import ffmpeg

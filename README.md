@@ -11,10 +11,10 @@ Each song lands in `.data/<id>/`:
 ```
 song.json
 audio.wav
-audio.16k.wav
 vocals.wav
 instrumental.wav
+audio.16k.wav
 cover.<ext>
 ```
 
-`song.json` keeps the detected language, a phoneme on each lyric word, and any translations keyed by language. A finished folder is left alone on the next run. `--force` rebuilds it. `--translate-to` fills one target language. `ffmpeg` comes from `mise`. Vocal separation expects `crispasr` on `PATH`.
+`audio.16k.wav` is the vocal stem at 16 kHz mono, and that is what gets transcribed. `song.json` keeps the detected language, a phoneme on each lyric word, and any translations keyed by language. A finished folder is left alone on the next run. `--force` rebuilds it. `--translate-to` fills one target language. `ffmpeg` comes from `mise`. Vocal separation expects `crispasr` on `PATH`.
