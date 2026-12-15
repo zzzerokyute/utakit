@@ -53,29 +53,54 @@ def _download_weights() -> Path:
     return Path(hf_hub_download(VOCAL_MODEL_REPO, VOCAL_MODEL_FILE))
 
 
-def resolve_crispasr() -> Path:
+def resolve_crispasr(start: Path | None = None) -> Path:
+    mise = shutil.which("mise")
+    if mise is not None:
+        for root in _mise_roots(start):
+            result = subprocess.run(
+                [mise, "which", "crispasr"],
+                cwd=root,
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+            path = result.stdout.strip()
+            if result.returncode == 0 and path:
+                return Path(path)
     found = shutil.which("crispasr")
     if found:
         return Path(found)
-    mise = shutil.which("mise")
     if mise is None:
         raise FileNotFoundError("crispasr is not installed and mise is not on PATH")
-    result = subprocess.run(
-        [mise, "which", "crispasr"],
-        check=False,
-        capture_output=True,
-        text=True,
-    )
-    path = result.stdout.strip()
-    if result.returncode != 0 or not path:
-        raise FileNotFoundError("crispasr is not installed. Run `mise install` in this project.")
-    return Path(path)
+    raise FileNotFoundError("crispasr is not installed. Run `mise install` in this project.")
+
+
+def _mise_roots(start: Path | None) -> tuple[Path, ...]:
+    roots: list[Path] = []
+    for origin in (start, Path.cwd()):
+        if origin is None:
+            continue
+        for candidate in (origin, *origin.parents):
+            if (candidate / "mise.toml").is_file() and candidate not in roots:
+                roots.append(candidate)
+                break
+    return tuple(roots)
 
 
 def _run_crispasr(model_path: Path, playback: Path, directory: Path) -> None:
-    binary = resolve_crispasr()
+    binary = resolve_crispasr(directory)
+    song_dir = directory.resolve()
     subprocess.run(
-        [str(binary), "--separate", "-m", str(model_path), "-f", str(playback)],
-        cwd=directory,
+        [
+            str(binary),
+            "--separate",
+            "-m",
+            str(model_path.resolve()),
+            "-f",
+            str(playback.resolve()),
+            "--sep-output-dir",
+            str(song_dir),
+        ],
+        cwd=song_dir,
         check=True,
     )

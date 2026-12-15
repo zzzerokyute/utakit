@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from yt2karaoke.download import mono_is_current
 from yt2karaoke.pronounce import charsiu_prefix, g2p_prompts, g2p_surface, pronunciation_required
-from yt2karaoke.separate import ensure_stems, resolve_crispasr, stem_output_names
+from yt2karaoke.separate import _run_crispasr, ensure_stems, resolve_crispasr, stem_output_names
 from yt2karaoke.song import PLAYBACK_NAME, TimedWord
 from yt2karaoke.translate import lyric_chunks, madlad_prompt, require_target
 
@@ -78,6 +78,22 @@ class CrispasrTest(unittest.TestCase):
         ):
             with self.assertRaisesRegex(FileNotFoundError, "mise install"):
                 resolve_crispasr()
+
+    def test_separate_receives_absolute_paths(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            directory = Path(raw)
+            playback = directory / "audio.wav"
+            playback.write_bytes(b"wav")
+            model = directory / "model.gguf"
+            model.write_bytes(b"gguf")
+            with patch("yt2karaoke.separate.resolve_crispasr", return_value=Path("/bin/crispasr")), patch(
+                "yt2karaoke.separate.subprocess.run"
+            ) as run:
+                _run_crispasr(Path(os.path.relpath(model)), Path(os.path.relpath(playback)), directory)
+        argv = run.call_args.args[0]
+        self.assertEqual(argv[argv.index("-f") + 1], str(playback.resolve()))
+        self.assertEqual(argv[argv.index("-m") + 1], str(model.resolve()))
+        self.assertEqual(argv[argv.index("--sep-output-dir") + 1], str(directory.resolve()))
 
 
 class StemTest(unittest.TestCase):
