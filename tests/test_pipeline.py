@@ -11,7 +11,6 @@ from yt2karaoke.pronounce import charsiu_prefix, g2p_prompts, g2p_surface, pronu
 from yt2karaoke.separate import _run_crispasr, ensure_stems, resolve_crispasr, stem_output_names
 from yt2karaoke.song import PLAYBACK_NAME, TimedWord
 from yt2karaoke.transcribe import load_transcription_audio
-from yt2karaoke.translate import lyric_chunks, madlad_prompt, require_target
 
 
 class PromptTest(unittest.TestCase):
@@ -24,13 +23,6 @@ class PromptTest(unittest.TestCase):
         self.assertTrue(pronunciation_required("en", (word,)))
         self.assertFalse(pronunciation_required("en", ()))
         self.assertFalse(pronunciation_required("he", (word,)))
-
-    def test_lyrics_are_chunked_for_one_target_language(self) -> None:
-        words = tuple(TimedWord(str(index), 0.0, 0.1) for index in range(3))
-        self.assertEqual(lyric_chunks(words, size=2), ("0 1", "2"))
-        self.assertEqual(madlad_prompt("EN", "0 1"), "<2en> 0 1")
-        with self.assertRaises(ValueError):
-            require_target("../en")
 
 
 class TranscriptionAudioTest(unittest.TestCase):

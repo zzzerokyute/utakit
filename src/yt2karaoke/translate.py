@@ -1,18 +1,15 @@
-"""Translate a lyric into one target language.
-
-The weights are the int8 CTranslate2 build of google/madlad400-3b-mt so a desktop CPU can run them.
-"""
+"""Translate lyric lines with deduplication, batching, and repetition safeguards."""
 
 from __future__ import annotations
 
 import re
 from pathlib import Path
 
-from yt2karaoke.song import TimedWord
+from yt2karaoke.song import LyricLine
 
 MADLAD_MODEL = "Nextcloud-AI/madlad400-3b-mt-ct2-int8"
-_CHUNK_WORDS = 40
 _TARGET = re.compile(r"[a-z]{2,8}")
+_BATCH_SIZE = 16
 
 
 def require_target(language: str) -> str:
@@ -22,46 +19,82 @@ def require_target(language: str) -> str:
     return tag
 
 
-def lyric_chunks(words: tuple[TimedWord, ...], *, size: int = _CHUNK_WORDS) -> tuple[str, ...]:
-    if size < 1:
-        raise ValueError("chunk size must be positive")
-    chunks: list[str] = []
-    buffer: list[str] = []
-    for word in words:
-        buffer.append(word.word)
-        if len(buffer) >= size:
-            chunks.append(" ".join(buffer))
-            buffer = []
-    if buffer:
-        chunks.append(" ".join(buffer))
-    return tuple(chunks)
-
-
 def madlad_prompt(target: str, text: str) -> str:
     return f"<2{require_target(target)}> {text}"
 
 
-def translate_lyrics(words: tuple[TimedWord, ...], target: str) -> str:
-    chunks = lyric_chunks(words)
-    if not chunks:
-        return ""
-    language = require_target(target)
+def _load_translator():
     from huggingface_hub import snapshot_download
-
-    model_dir = Path(snapshot_download(MADLAD_MODEL))
     import ctranslate2
     from tokenizers import Tokenizer
 
+    model_dir = Path(snapshot_download(MADLAD_MODEL))
     translator = ctranslate2.Translator(str(model_dir), device="cpu", compute_type="int8")
     tokenizer = Tokenizer.from_file(str(model_dir / "tokenizer.json"))
-    pieces: list[str] = []
-    for chunk in chunks:
-        encoded = tokenizer.encode(madlad_prompt(language, chunk))
-        results = translator.translate_batch([encoded.tokens], beam_size=1)
-        if not results or not results[0].hypotheses:
-            raise RuntimeError("translation produced no text")
-        pieces.append(_decode(tokenizer, results[0].hypotheses[0]))
-    return " ".join(piece for piece in pieces if piece)
+    return translator, tokenizer
+
+
+def translate_lines(
+    lines: tuple[LyricLine, ...],
+    target: str,
+    *,
+    translator_and_tokenizer: tuple[object, object] | None = None,
+) -> tuple[LyricLine, ...]:
+    if not lines:
+        return ()
+    language = require_target(target)
+
+    # Deduplicate unique non-empty lines that do not already have `language`
+    unique_texts: list[str] = []
+    seen: set[str] = set()
+    for line in lines:
+        text = line.text.strip()
+        if not text or dict(line.translation).get(language) is not None:
+            continue
+        if text not in seen:
+            seen.add(text)
+            unique_texts.append(text)
+
+    translations: dict[str, str] = {}
+    if unique_texts:
+        translator, tokenizer = translator_and_tokenizer or _load_translator()
+        for start in range(0, len(unique_texts), _BATCH_SIZE):
+            batch_texts = unique_texts[start : start + _BATCH_SIZE]
+            token_batches = [tokenizer.encode(madlad_prompt(language, t)).tokens for t in batch_texts]
+            max_src_len = max((len(toks) for toks in token_batches), default=16)
+            max_dec_len = max(32, min(128, max_src_len * 3))
+            results = translator.translate_batch(
+                token_batches,
+                beam_size=2,
+                repetition_penalty=1.2,
+                no_repeat_ngram_size=3,
+                max_decoding_length=max_dec_len,
+            )
+            if len(results) != len(batch_texts):
+                raise RuntimeError("translation batch count mismatch")
+            for src_text, res in zip(batch_texts, results, strict=True):
+                if not res.hypotheses:
+                    raise RuntimeError("translation produced no text")
+                translations[src_text] = _decode(tokenizer, res.hypotheses[0])
+
+    updated: list[LyricLine] = []
+    for line in lines:
+        existing = dict(line.translation)
+        text = line.text.strip()
+        if text in translations:
+            existing[language] = translations[text]
+        updated.append(
+            LyricLine(
+                text=line.text,
+                start=line.start,
+                end=line.end,
+                words=line.words,
+                romanized=line.romanized,
+                translation=tuple(sorted(existing.items())),
+                section=line.section,
+            )
+        )
+    return tuple(updated)
 
 
 def _decode(tokenizer: object, tokens: list[str]) -> str:
