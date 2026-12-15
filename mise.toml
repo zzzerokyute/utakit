@@ -2,3 +2,4 @@
 python = "3.14"
 uv = "latest"
 ffmpeg = "latest"
+"github:CrispStrobe/CrispASR" = "latest"

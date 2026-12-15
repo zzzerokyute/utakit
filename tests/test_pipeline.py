@@ -1,11 +1,13 @@
 import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from yt2karaoke.download import mono_is_current
 from yt2karaoke.pronounce import charsiu_prefix, g2p_prompts, g2p_surface, pronunciation_required
-from yt2karaoke.separate import ensure_stems, stem_output_names
+from yt2karaoke.separate import ensure_stems, resolve_crispasr, stem_output_names
 from yt2karaoke.song import PLAYBACK_NAME, TimedWord
 from yt2karaoke.translate import lyric_chunks, madlad_prompt, require_target
 
@@ -42,6 +44,40 @@ class MonoTest(unittest.TestCase):
             self.assertTrue(mono_is_current(vocal, mono))
             os.utime(vocal, (3_000, 3_000))
             self.assertFalse(mono_is_current(vocal, mono))
+
+
+class CrispasrTest(unittest.TestCase):
+    def test_mise_which_is_used_when_the_binary_is_not_on_path(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            binary = Path(raw) / "crispasr"
+            binary.write_bytes(b"")
+
+            def which(name: str) -> str | None:
+                if name == "mise":
+                    return "/usr/bin/mise"
+                return None
+
+            completed = subprocess.CompletedProcess(args=[], returncode=0, stdout=f"{binary}\n", stderr="")
+            with patch("yt2karaoke.separate.shutil.which", side_effect=which), patch(
+                "yt2karaoke.separate.subprocess.run",
+                return_value=completed,
+            ) as run:
+                self.assertEqual(resolve_crispasr(), binary)
+            self.assertEqual(run.call_args.args[0][1:], ["which", "crispasr"])
+
+    def test_missing_mise_tool_explains_the_install(self) -> None:
+        def which(name: str) -> str | None:
+            if name == "mise":
+                return "/usr/bin/mise"
+            return None
+
+        completed = subprocess.CompletedProcess(args=[], returncode=1, stdout="", stderr="missing")
+        with patch("yt2karaoke.separate.shutil.which", side_effect=which), patch(
+            "yt2karaoke.separate.subprocess.run",
+            return_value=completed,
+        ):
+            with self.assertRaisesRegex(FileNotFoundError, "mise install"):
+                resolve_crispasr()
 
 
 class StemTest(unittest.TestCase):

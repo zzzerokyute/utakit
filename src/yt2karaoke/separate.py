@@ -53,12 +53,29 @@ def _download_weights() -> Path:
     return Path(hf_hub_download(VOCAL_MODEL_REPO, VOCAL_MODEL_FILE))
 
 
+def resolve_crispasr() -> Path:
+    found = shutil.which("crispasr")
+    if found:
+        return Path(found)
+    mise = shutil.which("mise")
+    if mise is None:
+        raise FileNotFoundError("crispasr is not installed and mise is not on PATH")
+    result = subprocess.run(
+        [mise, "which", "crispasr"],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    path = result.stdout.strip()
+    if result.returncode != 0 or not path:
+        raise FileNotFoundError("crispasr is not installed. Run `mise install` in this project.")
+    return Path(path)
+
+
 def _run_crispasr(model_path: Path, playback: Path, directory: Path) -> None:
-    binary = shutil.which("crispasr")
-    if binary is None:
-        raise FileNotFoundError("crispasr is not on PATH")
+    binary = resolve_crispasr()
     subprocess.run(
-        [binary, "--separate", "-m", str(model_path), "-f", str(playback)],
+        [str(binary), "--separate", "-m", str(model_path), "-f", str(playback)],
         cwd=directory,
         check=True,
     )
