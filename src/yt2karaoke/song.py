@@ -8,6 +8,8 @@ from pathlib import Path
 
 PLAYBACK_NAME = "audio.wav"
 TRANSCRIPTION_NAME = "audio.16k.wav"
+VOCALS_NAME = "vocals.wav"
+INSTRUMENTAL_NAME = "instrumental.wav"
 RECORD_NAME = "song.json"
 
 _COVER_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
@@ -18,9 +20,15 @@ class TimedWord:
     word: str
     start: float
     end: float
+    pronunciation: str | None = None
 
     def to_dict(self) -> dict:
-        return {"word": self.word, "start": self.start, "end": self.end}
+        return {
+            "word": self.word,
+            "start": self.start,
+            "end": self.end,
+            "pronunciation": self.pronunciation,
+        }
 
 
 @dataclass(frozen=True)
@@ -28,12 +36,16 @@ class SongFiles:
     playback: str
     transcription: str
     thumbnail: str | None
+    vocals: str | None = None
+    instrumental: str | None = None
 
     def to_dict(self) -> dict:
         return {
             "playback": self.playback,
             "transcription": self.transcription,
+            "instrumental": self.instrumental,
             "thumbnail": self.thumbnail,
+            "vocals": self.vocals,
         }
 
 
@@ -49,6 +61,9 @@ class Song:
     duration: float | None
     files: SongFiles
     transcript: tuple[TimedWord, ...]
+    language: str | None = None
+    language_probability: float | None = None
+    translation: tuple[tuple[str, str], ...] = ()
 
     def to_dict(self) -> dict:
         return {
@@ -60,8 +75,11 @@ class Song:
             "year": self.year,
             "genre": self.genre,
             "duration": self.duration,
+            "language": self.language,
+            "language_probability": self.language_probability,
             "files": self.files.to_dict(),
             "transcript": [word.to_dict() for word in self.transcript],
+            "translation": dict(self.translation),
         }
 
 
@@ -81,6 +99,11 @@ def song_from_info(
     source_url: str,
     thumbnail: str | None,
     transcript: tuple[TimedWord, ...],
+    language: str | None = None,
+    language_probability: float | None = None,
+    vocals: str | None = None,
+    instrumental: str | None = None,
+    translation: tuple[tuple[str, str], ...] = (),
 ) -> Song:
     source_id = require_id(_required_text(info.get("id"), "id"))
     title = _text(info.get("title")) or source_id
@@ -97,8 +120,13 @@ def song_from_info(
             playback=PLAYBACK_NAME,
             transcription=TRANSCRIPTION_NAME,
             thumbnail=_file_name(thumbnail) if thumbnail else None,
+            vocals=_file_name(vocals) if vocals else None,
+            instrumental=_file_name(instrumental) if instrumental else None,
         ),
         transcript=transcript,
+        language=_language_tag(language) if language else None,
+        language_probability=language_probability,
+        translation=_translation(translation),
     )
 
 
@@ -135,12 +163,22 @@ def load_song(path: Path) -> Song:
             playback=_file_name(_required_text(files.get("playback"), "playback")),
             transcription=_file_name(_required_text(files.get("transcription"), "transcription")),
             thumbnail=_file_name(thumbnail) if thumbnail else None,
+            vocals=_optional_file_name(files.get("vocals")),
+            instrumental=_optional_file_name(files.get("instrumental")),
         ),
         transcript=tuple(_word(item) for item in raw_transcript),
+        language=_optional_language(data.get("language")),
+        language_probability=_optional_float(data.get("language_probability")),
+        translation=_translation_map(data.get("translation", {})),
     )
 
 
-def is_complete(directory: Path) -> bool:
+def is_complete(
+    directory: Path,
+    *,
+    translate_to: str | None = None,
+    require_pronunciation: bool = False,
+) -> bool:
     record = directory / RECORD_NAME
     if not record.is_file():
         return False
@@ -154,11 +192,31 @@ def is_complete(directory: Path) -> bool:
         return False
     if song.files.thumbnail and not (directory / song.files.thumbnail).is_file():
         return False
+    if not song.language:
+        return False
+    if not song.files.vocals or not (directory / song.files.vocals).is_file():
+        return False
+    if not song.files.instrumental or not (directory / song.files.instrumental).is_file():
+        return False
+    if require_pronunciation and any(word.pronunciation is None for word in song.transcript):
+        return False
+    if translate_to and dict(song.translation).get(translate_to) is None:
+        return False
     return True
 
 
-def should_skip(directory: Path, *, force: bool) -> bool:
-    return not force and is_complete(directory)
+def should_skip(
+    directory: Path,
+    *,
+    force: bool,
+    translate_to: str | None = None,
+    require_pronunciation: bool = False,
+) -> bool:
+    return not force and is_complete(
+        directory,
+        translate_to=translate_to,
+        require_pronunciation=require_pronunciation,
+    )
 
 
 def cover_suffix(url: str) -> str:
@@ -175,7 +233,43 @@ def _word(item: object) -> TimedWord:
         word=_required_text(item.get("word"), "word"),
         start=_required_float(item.get("start"), "start"),
         end=_required_float(item.get("end"), "end"),
+        pronunciation=_optional_text(item["pronunciation"]) if "pronunciation" in item and item["pronunciation"] is not None else None,
     )
+
+
+def _optional_file_name(value: object) -> str | None:
+    if value is None:
+        return None
+    return _file_name(_required_text(value, "file name"))
+
+
+def _language_tag(value: str) -> str:
+    tag = value.strip().lower()
+    if not tag or any(character not in "abcdefghijklmnopqrstuvwxyz-" for character in tag):
+        raise ValueError(f"unsafe language: {value!r}")
+    return tag
+
+
+def _optional_language(value: object) -> str | None:
+    if value is None:
+        return None
+    return _language_tag(_required_text(value, "language"))
+
+
+def _translation(pairs: tuple[tuple[str, str], ...]) -> tuple[tuple[str, str], ...]:
+    cleaned = tuple((_language_tag(language), text) for language, text in pairs)
+    if len({language for language, _text in cleaned}) != len(cleaned):
+        raise ValueError("duplicate translation language")
+    return tuple(sorted(cleaned))
+
+
+def _translation_map(value: object) -> tuple[tuple[str, str], ...]:
+    if value is None:
+        return ()
+    if not isinstance(value, dict):
+        raise ValueError("translation must be an object")
+    pairs = tuple((str(language), _required_text(text, "translation")) for language, text in value.items())
+    return _translation(pairs)
 
 
 def _file_name(name: str) -> str:

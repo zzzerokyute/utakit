@@ -1,7 +1,8 @@
-"""Word timestamps from the 16 kHz mono wav."""
+"""Word timestamps and the detected language from the 16 kHz mono wav."""
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 
 from yt2karaoke.song import TimedWord
@@ -9,11 +10,18 @@ from yt2karaoke.song import TimedWord
 MODEL_NAME = "deepdml/faster-whisper-large-v3-turbo-ct2"
 
 
-def transcribe(wav_file: Path) -> tuple[TimedWord, ...]:
+@dataclass(frozen=True)
+class Transcript:
+    words: tuple[TimedWord, ...]
+    language: str
+    language_probability: float
+
+
+def transcribe(wav_file: Path) -> Transcript:
     from faster_whisper import WhisperModel
 
     model = WhisperModel(MODEL_NAME, device="cpu", compute_type="int8")
-    segments, _info = model.transcribe(str(wav_file), vad_filter=True, word_timestamps=True)
+    segments, info = model.transcribe(str(wav_file), vad_filter=True, word_timestamps=True)
     words: list[TimedWord] = []
     for segment in segments:
         segment_words = getattr(segment, "words", None)
@@ -26,4 +34,10 @@ def transcribe(wav_file: Path) -> tuple[TimedWord, ...]:
         text = (segment.text or "").strip()
         if text:
             words.append(TimedWord(word=text, start=float(segment.start), end=float(segment.end)))
-    return tuple(words)
+    language = getattr(info, "language", None)
+    probability = getattr(info, "language_probability", None)
+    if not isinstance(language, str) or not language.strip():
+        raise ValueError("missing language")
+    if isinstance(probability, bool) or not isinstance(probability, (int, float)):
+        raise ValueError("missing language probability")
+    return Transcript(words=tuple(words), language=language.strip().lower(), language_probability=float(probability))

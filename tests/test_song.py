@@ -4,9 +4,12 @@ import unittest
 from pathlib import Path
 
 from yt2karaoke.song import (
+    INSTRUMENTAL_NAME,
     PLAYBACK_NAME,
     RECORD_NAME,
     TRANSCRIPTION_NAME,
+    VOCALS_NAME,
+    TimedWord,
     is_complete,
     load_song,
     save_song,
@@ -68,6 +71,21 @@ class SongFromInfoTest(unittest.TestCase):
             song_from_info(info, source_url="https://example.test/song", thumbnail=None, transcript=())
 
 
+def _finished_song():
+    song = song_from_info(
+        _info(),
+        source_url="https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        thumbnail="cover.webp",
+        transcript=(TimedWord("never", 0.0, 0.4, pronunciation="ˈnɛvɚ"),),
+        language="en",
+        language_probability=0.99,
+        vocals=VOCALS_NAME,
+        instrumental=INSTRUMENTAL_NAME,
+        translation=(("en", "never"),),
+    )
+    return song
+
+
 class SkipTest(unittest.TestCase):
     def test_files_without_a_record_are_not_complete(self) -> None:
         with tempfile.TemporaryDirectory() as raw:
@@ -78,26 +96,40 @@ class SkipTest(unittest.TestCase):
             self.assertFalse(is_complete(directory))
             self.assertFalse(should_skip(directory, force=False))
 
+    def _write_media(self, directory: Path) -> None:
+        (directory / PLAYBACK_NAME).write_bytes(b"wav")
+        (directory / TRANSCRIPTION_NAME).write_bytes(b"wav")
+        (directory / VOCALS_NAME).write_bytes(b"vox")
+        (directory / INSTRUMENTAL_NAME).write_bytes(b"inst")
+        (directory / "cover.webp").write_bytes(b"img")
+
     def test_complete_song_skips_unless_forced(self) -> None:
         with tempfile.TemporaryDirectory() as raw:
             directory = Path(raw)
-            song = song_from_info(
-                _info(),
-                source_url="https://www.youtube.com/watch?v=dQw4w9WgXcQ",
-                thumbnail="cover.webp",
-                transcript=(),
-            )
+            song = _finished_song()
             save_song(song, directory)
-            (directory / PLAYBACK_NAME).write_bytes(b"wav")
-            (directory / TRANSCRIPTION_NAME).write_bytes(b"wav")
-            (directory / "cover.webp").write_bytes(b"img")
-            self.assertTrue(should_skip(directory, force=False))
-            self.assertFalse(should_skip(directory, force=True))
+            self._write_media(directory)
+            self.assertTrue(should_skip(directory, force=False, translate_to="en", require_pronunciation=True))
+            self.assertFalse(should_skip(directory, force=True, translate_to="en", require_pronunciation=True))
             loaded = load_song(directory / RECORD_NAME)
             self.assertEqual(loaded, song)
+            self.assertEqual(loaded.language, "en")
+            self.assertEqual(loaded.language_probability, 0.99)
+            self.assertEqual(dict(loaded.translation), {"en": "never"})
             record = json.loads((directory / RECORD_NAME).read_text(encoding="utf-8"))
-            self.assertEqual(record["files"]["playback"], PLAYBACK_NAME)
+            self.assertEqual(record["files"]["vocals"], VOCALS_NAME)
             self.assertFalse((directory / f".{RECORD_NAME}.tmp").exists())
+
+    def test_missing_stems_or_translation_are_not_complete(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            directory = Path(raw)
+            song = _finished_song()
+            save_song(song, directory)
+            self._write_media(directory)
+            (directory / VOCALS_NAME).unlink()
+            self.assertFalse(is_complete(directory, translate_to="en", require_pronunciation=True))
+            (directory / VOCALS_NAME).write_bytes(b"vox")
+            self.assertFalse(should_skip(directory, force=False, translate_to="fr", require_pronunciation=True))
 
     def test_missing_audio_is_not_complete(self) -> None:
         with tempfile.TemporaryDirectory() as raw:
