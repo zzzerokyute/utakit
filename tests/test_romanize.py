@@ -1,0 +1,58 @@
+import unittest
+
+from yt2karaoke.romanize import (
+    align_text_for_ctc,
+    format_line_romanized,
+    hangul_to_romaji,
+    kata_to_ipa,
+    kata_to_romaji,
+    tokenize_and_romanize_line,
+)
+from yt2karaoke.song import TimedWord
+
+
+class RomanizeTest(unittest.TestCase):
+    def test_japanese_tabun_contextual_readings(self) -> None:
+        line1 = "一人で迎えた朝に日々を過ごした言葉は違うな"
+        tokens = tokenize_and_romanize_line(line1, "ja")
+        roms = [rom for _, rom, _ in tokens if rom]
+        self.assertEqual(
+            roms,
+            ["hitori", "de", "mukaeta", "asa", "ni", "hibi", "o", "sugoshita", "kotoba", "wa", "chigau", "na"],
+        )
+
+        line2 = "戻れないことなんてさ仕方がないよきっと"
+        tokens2 = tokenize_and_romanize_line(line2, "ja")
+        roms2 = [rom for _, rom, _ in tokens2 if rom]
+        self.assertIn("modorenai", roms2)
+        self.assertIn("shikata", roms2)
+        self.assertIn("kitto", roms2)
+
+    def test_katakana_to_romaji_and_ipa(self) -> None:
+        self.assertEqual(kata_to_romaji("ヒトリ"), "hitori")
+        self.assertEqual(kata_to_romaji("ストーリー"), "sutoorii")
+        self.assertEqual(kata_to_romaji("キット"), "kitto")
+        self.assertEqual(kata_to_ipa("ヒトリ"), "çitoɾi")
+
+    def test_korean_hangul_romaji(self) -> None:
+        self.assertEqual(hangul_to_romaji("사랑해"), "saranghae")
+        tokens = tokenize_and_romanize_line("안녕 세상", "ko")
+        self.assertEqual([t[1] for t in tokens], ["annyeong", "sesang"])
+
+    def test_chinese_pinyin(self) -> None:
+        tokens = tokenize_and_romanize_line("你好", "zh")
+        self.assertEqual([t[1] for t in tokens], ["ni", "hao"])
+
+    def test_english_and_ctc_text(self) -> None:
+        tokens = tokenize_and_romanize_line("Never gonna give", "en")
+        self.assertEqual([t[0] for t in tokens], ["Never", "gonna", "give"])
+        self.assertIsNone(tokens[0][1])
+        self.assertEqual(align_text_for_ctc(TimedWord("一人", 0.0, 0.5, romanized="hitori"), "ja"), "hitori")
+        self.assertEqual(align_text_for_ctc(TimedWord("Don't!", 0.0, 0.5), "en"), "don't")
+
+    def test_format_line_romanized_capitalizes(self) -> None:
+        words = (
+            TimedWord("一人", 0.0, 0.3, romanized="hitori"),
+            TimedWord("で", 0.3, 0.5, romanized="de"),
+        )
+        self.assertEqual(format_line_romanized(words), "Hitori de")
