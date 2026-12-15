@@ -20,7 +20,7 @@ class Transcript:
 def transcribe(wav_file: Path) -> Transcript:
     from faster_whisper import WhisperModel
 
-    model = WhisperModel(MODEL_NAME, device="cpu", compute_type="int8")
+    model = WhisperModel(MODEL_NAME, device="mps", compute_type="int8_bfloat16")
     segments, info = model.transcribe(str(wav_file), vad_filter=True, word_timestamps=True)
     words: list[TimedWord] = []
     for segment in segments:
