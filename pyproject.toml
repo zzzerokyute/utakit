@@ -1,0 +1,17 @@
+[project]
+name = "yt2karaoke"
+version = "0.1.0"
+description = "Download a song, save its info, and transcribe it."
+requires-python = ">=3.14"
+dependencies = [
+    "faster-whisper>=1.2.1",
+    "ffmpeg-python>=0.2.0",
+    "yt-dlp>=2026.12.12",
+]
+
+[project.scripts]
+yt2karaoke = "yt2karaoke.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
