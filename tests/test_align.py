@@ -3,9 +3,9 @@ from dataclasses import dataclass
 
 import torch
 
-from yt2karaoke.align import _prepare_line_words, align_emissions, align_lines_fallback
-from yt2karaoke.lyrics import LyricDraft
-from yt2karaoke.song import TimedWord
+from utakit.align import _prepare_line_words, align_emissions, align_lines_fallback
+from utakit.lyrics import LyricDraft
+from utakit.song import TimedWord
 
 
 @dataclass

@@ -6,10 +6,10 @@ import wave
 from pathlib import Path
 from unittest.mock import patch
 
-from yt2karaoke.download import mono_is_current
-from yt2karaoke.separate import _run_crispasr, ensure_stems, resolve_crispasr, stem_output_names
-from yt2karaoke.song import PLAYBACK_NAME
-from yt2karaoke.transcribe import load_transcription_audio
+from utakit.download import mono_is_current
+from utakit.separate import _run_crispasr, ensure_stems, resolve_crispasr, stem_output_names
+from utakit.song import PLAYBACK_NAME
+from utakit.transcribe import load_transcription_audio
 
 
 class TranscriptionAudioTest(unittest.TestCase):
@@ -53,8 +53,8 @@ class CrispasrTest(unittest.TestCase):
                 return None
 
             completed = subprocess.CompletedProcess(args=[], returncode=0, stdout=f"{binary}\n", stderr="")
-            with patch("yt2karaoke.separate.shutil.which", side_effect=which), patch(
-                "yt2karaoke.separate.subprocess.run",
+            with patch("utakit.separate.shutil.which", side_effect=which), patch(
+                "utakit.separate.subprocess.run",
                 return_value=completed,
             ) as run:
                 self.assertEqual(resolve_crispasr(), binary)
@@ -67,8 +67,8 @@ class CrispasrTest(unittest.TestCase):
             return None
 
         completed = subprocess.CompletedProcess(args=[], returncode=1, stdout="", stderr="missing")
-        with patch("yt2karaoke.separate.shutil.which", side_effect=which), patch(
-            "yt2karaoke.separate.subprocess.run",
+        with patch("utakit.separate.shutil.which", side_effect=which), patch(
+            "utakit.separate.subprocess.run",
             return_value=completed,
         ):
             with self.assertRaisesRegex(FileNotFoundError, "mise install"):
@@ -81,8 +81,8 @@ class CrispasrTest(unittest.TestCase):
             playback.write_bytes(b"wav")
             model = directory / "model.gguf"
             model.write_bytes(b"gguf")
-            with patch("yt2karaoke.separate.resolve_crispasr", return_value=Path("/bin/crispasr")), patch(
-                "yt2karaoke.separate.subprocess.run"
+            with patch("utakit.separate.resolve_crispasr", return_value=Path("/bin/crispasr")), patch(
+                "utakit.separate.subprocess.run"
             ) as run:
                 _run_crispasr(Path(os.path.relpath(model)), Path(os.path.relpath(playback)), directory)
         argv = run.call_args.args[0]

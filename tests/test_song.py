@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from yt2karaoke.song import (
+from utakit.song import (
     INSTRUMENTAL_NAME,
     PLAYBACK_NAME,
     RECORD_NAME,

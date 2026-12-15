@@ -2,8 +2,8 @@ import unittest
 
 import numpy as np
 
-from yt2karaoke.song import TimedWord
-from yt2karaoke.transcribe import clean_timestamps, find_uncovered_vocal_spans
+from utakit.song import TimedWord
+from utakit.transcribe import clean_timestamps, find_uncovered_vocal_spans
 
 
 class TranscribePostProcessTest(unittest.TestCase):

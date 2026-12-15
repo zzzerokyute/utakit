@@ -1,7 +1,7 @@
 [project]
-name = "yt2karaoke"
+name = "utakit"
 version = "0.1.0"
-description = "Download a song, save its info, and transcribe it."
+description = "Turn any song URL into separated stems, word-synced lyrics, romanization, translations, and karaoke exports."
 requires-python = ">=3.14"
 dependencies = [
     "faster-whisper>=1.2.1",
@@ -16,7 +16,7 @@ dependencies = [
 ]
 
 [project.scripts]
-yt2karaoke = "yt2karaoke.cli:main"
+utakit = "utakit.cli:main"
 
 [build-system]
 requires = ["hatchling"]

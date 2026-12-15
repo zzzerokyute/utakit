@@ -8,12 +8,12 @@ import shutil
 import sys
 from pathlib import Path
 
-from yt2karaoke.align import align_lines_ctc
-from yt2karaoke.download import ensure_audio, ensure_mono, ensure_thumbnail, fetch_info
-from yt2karaoke.export import write_exports
-from yt2karaoke.lyrics import acquire_lyrics
-from yt2karaoke.separate import ensure_stems
-from yt2karaoke.song import (
+from utakit.align import align_lines_ctc
+from utakit.download import ensure_audio, ensure_mono, ensure_thumbnail, fetch_info
+from utakit.export import write_exports
+from utakit.lyrics import acquire_lyrics
+from utakit.separate import ensure_stems
+from utakit.song import (
     INSTRUMENTAL_NAME,
     RECORD_NAME,
     TRANSCRIPTION_NAME,
@@ -26,7 +26,7 @@ from yt2karaoke.song import (
     song_directory,
     song_from_info,
 )
-from yt2karaoke.translate import require_target, translate_lines
+from utakit.translate import require_target, translate_lines
 
 
 def _parse_export_formats(raw: str | None) -> tuple[str, ...]:
@@ -113,7 +113,7 @@ def run(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        prog="yt2karaoke",
+        prog="utakit",
         description="Download a song, acquire & align lyrics, romanize, translate, and export karaoke.",
     )
     parser.add_argument("url", help="yt-dlp source URL")
@@ -135,7 +135,7 @@ def main(argv: list[str] | None = None) -> int:
             export_formats=_parse_export_formats(args.export),
         )
     except Exception as exc:
-        print(f"yt2karaoke: {exc}", file=sys.stderr)
+        print(f"utakit: {exc}", file=sys.stderr)
         return 1
     print(path)
     return 0

@@ -4,13 +4,13 @@ import unittest
 import wave
 from pathlib import Path
 
-from yt2karaoke.eval import (
+from utakit.eval import (
     count_timestamp_anomalies,
     evaluate_song,
     find_uncovered_vocal_gaps,
     max_repeated_ngram,
 )
-from yt2karaoke.song import (
+from utakit.song import (
     INSTRUMENTAL_NAME,
     PLAYBACK_NAME,
     TRANSCRIPTION_NAME,

@@ -11,9 +11,9 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
-from yt2karaoke.romanize import is_unspaced_language
-from yt2karaoke.song import TimedWord
-from yt2karaoke.transcribe import detect_language, transcribe
+from utakit.romanize import is_unspaced_language
+from utakit.song import TimedWord
+from utakit.transcribe import detect_language, transcribe
 
 _LRC_TAG_RE = re.compile(r"^\[([a-zA-Z]+):(.*)\]$")
 _LRC_TIME_RE = re.compile(r"\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]")
@@ -125,7 +125,7 @@ def parse_lyrics_text(raw: str) -> tuple[LyricDraft, ...]:
 def _lrclib_get_json(url: str, *, timeout: float) -> object:
     request = urllib.request.Request(
         url,
-        headers={"User-Agent": "yt2karaoke/0.1 (https://github.com/zzzerokyute/yt2karaoke)"},
+        headers={"User-Agent": "utakit/0.1 (https://github.com/zzzerokyute/utakit)"},
     )
     with urllib.request.urlopen(request, timeout=timeout) as response:
         return json.loads(response.read().decode("utf-8"))

@@ -2,8 +2,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from yt2karaoke.export import export_ass, export_lrc, export_vtt, write_exports
-from yt2karaoke.song import LyricLine, TimedWord, song_from_info
+from utakit.export import export_ass, export_lrc, export_vtt, write_exports
+from utakit.song import LyricLine, TimedWord, song_from_info
 
 
 def _sample_song():

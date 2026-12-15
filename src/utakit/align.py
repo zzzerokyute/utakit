@@ -5,10 +5,10 @@ from __future__ import annotations
 from difflib import SequenceMatcher
 from pathlib import Path
 
-from yt2karaoke.lyrics import LyricDraft
-from yt2karaoke.romanize import align_text_for_ctc, format_line_romanized, tokenize_and_romanize_line
-from yt2karaoke.song import LyricLine, TimedWord
-from yt2karaoke.transcribe import load_transcription_audio
+from utakit.lyrics import LyricDraft
+from utakit.romanize import align_text_for_ctc, format_line_romanized, tokenize_and_romanize_line
+from utakit.song import LyricLine, TimedWord
+from utakit.transcribe import load_transcription_audio
 
 
 def _prepare_line_words(

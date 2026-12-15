@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from yt2karaoke.song import LyricLine
+from utakit.song import LyricLine
 
 MADLAD_MODEL = "Nextcloud-AI/madlad400-3b-mt-ct2-int8"
 _TARGET = re.compile(r"[a-z]{2,8}")

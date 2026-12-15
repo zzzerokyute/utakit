@@ -6,7 +6,7 @@ import shutil
 import urllib.request
 from pathlib import Path
 
-from yt2karaoke.song import PLAYBACK_NAME, TRANSCRIPTION_NAME, VOCALS_NAME, cover_suffix
+from utakit.song import PLAYBACK_NAME, TRANSCRIPTION_NAME, VOCALS_NAME, cover_suffix
 
 
 def fetch_info(url: str) -> dict:
@@ -80,7 +80,7 @@ def ensure_thumbnail(url: object, directory: Path) -> str | None:
         return None
     name = f"cover{cover_suffix(url.strip())}"
     temporary = directory / f".{name}.part"
-    request = urllib.request.Request(url.strip(), headers={"User-Agent": "yt2karaoke"})
+    request = urllib.request.Request(url.strip(), headers={"User-Agent": "utakit"})
     try:
         with urllib.request.urlopen(request, timeout=60) as response, temporary.open("wb") as handle:
             shutil.copyfileobj(response, handle)

@@ -1,8 +1,8 @@
 import unittest
 from dataclasses import dataclass
 
-from yt2karaoke.song import LyricLine, TimedWord
-from yt2karaoke.translate import madlad_prompt, require_target, translate_lines
+from utakit.song import LyricLine, TimedWord
+from utakit.translate import madlad_prompt, require_target, translate_lines
 
 
 @dataclass

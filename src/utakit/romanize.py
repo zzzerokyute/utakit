@@ -6,7 +6,7 @@ import functools
 import re
 import unicodedata
 
-from yt2karaoke.song import LyricLine, TimedWord
+from utakit.song import LyricLine, TimedWord
 
 _UNSPACED_LANGUAGES = {"ja", "zh", "yue", "th", "lo", "km", "my"}
 _PUNCT_ONLY_RE = re.compile(r"^[\s「」『』()（）\[\]【】・、。,\.\?!！？\"'“”\-~〜…]+$")

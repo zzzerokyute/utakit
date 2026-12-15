@@ -2,13 +2,13 @@ import json
 import unittest
 from unittest.mock import patch
 
-from yt2karaoke.lyrics import (
+from utakit.lyrics import (
     detect_language_from_text,
     fetch_lrclib_lyrics,
     parse_lyrics_text,
     segment_asr_words,
 )
-from yt2karaoke.song import TimedWord
+from utakit.song import TimedWord
 
 
 class LyricsTest(unittest.TestCase):
@@ -71,7 +71,7 @@ class LyricsTest(unittest.TestCase):
             "duration": 259,
             "syncedLyrics": "[00:02.40] 涙流すことすら無いまま\n[00:07.60] 過ごした⽇々の痕⼀つも残さずに",
         }
-        with patch("yt2karaoke.lyrics._lrclib_get_json", side_effect=[romaji_entry, [romaji_entry, ja_entry]]):
+        with patch("utakit.lyrics._lrclib_get_json", side_effect=[romaji_entry, [romaji_entry, ja_entry]]):
             drafts = fetch_lrclib_lyrics("Probably", "YOASOBI", 258.0, expected_language="ja")
         self.assertIsNotNone(drafts)
         assert drafts is not None
@@ -79,9 +79,9 @@ class LyricsTest(unittest.TestCase):
         # NFKC normalized Kangxi radicals (⽇ -> 日, ⼀ -> 一)
         self.assertEqual(drafts[1].text, "過ごした日々の痕一つも残さずに")
 
-        with patch("yt2karaoke.lyrics._lrclib_get_json", side_effect=[romaji_entry, [romaji_entry]]):
+        with patch("utakit.lyrics._lrclib_get_json", side_effect=[romaji_entry, [romaji_entry]]):
             self.assertIsNone(fetch_lrclib_lyrics("Probably", "YOASOBI", 258.0, expected_language="ja"))
 
     def test_fetch_lrclib_handles_network_error(self) -> None:
-        with patch("yt2karaoke.lyrics._lrclib_get_json", side_effect=TimeoutError("timed out")):
+        with patch("utakit.lyrics._lrclib_get_json", side_effect=TimeoutError("timed out")):
             self.assertIsNone(fetch_lrclib_lyrics("Probably", "YOASOBI"))

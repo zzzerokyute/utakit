@@ -7,7 +7,7 @@ import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
-from yt2karaoke.song import INSTRUMENTAL_NAME, PLAYBACK_NAME, VOCALS_NAME
+from utakit.song import INSTRUMENTAL_NAME, PLAYBACK_NAME, VOCALS_NAME
 
 VOCAL_MODEL_REPO = "cstr/mel-band-roformer-vocals-GGUF"
 VOCAL_MODEL_FILE = "mel-band-roformer-vocals-f16.gguf"

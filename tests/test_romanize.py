@@ -1,6 +1,6 @@
 import unittest
 
-from yt2karaoke.romanize import (
+from utakit.romanize import (
     align_text_for_ctc,
     format_line_romanized,
     hangul_to_romaji,
@@ -8,7 +8,7 @@ from yt2karaoke.romanize import (
     kata_to_romaji,
     tokenize_and_romanize_line,
 )
-from yt2karaoke.song import TimedWord
+from utakit.song import TimedWord
 
 
 class RomanizeTest(unittest.TestCase):

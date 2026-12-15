@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from yt2karaoke.song import TimedWord
+from utakit.song import TimedWord
 
 MODEL_NAME = "deepdml/faster-whisper-large-v3-turbo-ct2"
 _CJK_LANGUAGES = {"ja", "zh", "yue"}

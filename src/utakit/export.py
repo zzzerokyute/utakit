@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from yt2karaoke.romanize import is_unspaced_language
-from yt2karaoke.song import Song
+from utakit.romanize import is_unspaced_language
+from utakit.song import Song
 
 SUPPORTED_FORMATS = ("lrc", "ass", "vtt")
 

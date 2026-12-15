@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from difflib import SequenceMatcher
 from pathlib import Path
 
-from yt2karaoke.song import RECORD_NAME, TRANSCRIPTION_NAME, load_song
+from utakit.song import RECORD_NAME, TRANSCRIPTION_NAME, load_song
 
 _PUNCT_RE = re.compile(r"[\s「」『』()（）\[\]【】・、。,\.\?!！？\"'“”\-~〜…]+")
 _SECTION_RE = re.compile(r"^\[[^\]]+\]$")
@@ -238,7 +238,7 @@ def format_report(report: EvalReport) -> str:
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
     if len(args) != 2:
-        print("usage: python -m yt2karaoke.eval <song_dir> <ref_dir>", file=sys.stderr)
+        print("usage: python -m utakit.eval <song_dir> <ref_dir>", file=sys.stderr)
         return 2
     report = evaluate_song(Path(args[0]), Path(args[1]))
     print(format_report(report))
