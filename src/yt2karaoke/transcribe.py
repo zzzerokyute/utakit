@@ -17,11 +17,28 @@ class Transcript:
     language_probability: float
 
 
+def load_transcription_audio(wav_file: Path):
+    import numpy as np
+    import wave
+
+    with wave.open(str(wav_file), "rb") as handle:
+        channels = handle.getnchannels()
+        rate = handle.getframerate()
+        width = handle.getsampwidth()
+        frames = handle.readframes(handle.getnframes())
+    if channels != 1 or rate != 16000 or width != 2:
+        raise ValueError(
+            f"{wav_file.name} must be 16 kHz mono 16-bit wav, got {channels} ch, {rate} Hz, {width * 8}-bit"
+        )
+    return np.frombuffer(frames, dtype="<i2").astype(np.float32) / 32768.0
+
+
 def transcribe(wav_file: Path) -> Transcript:
     from faster_whisper import WhisperModel
 
     model = WhisperModel(MODEL_NAME, device="mps", compute_type="int8_bfloat16")
-    segments, info = model.transcribe(str(wav_file), vad_filter=True, word_timestamps=True)
+    audio = load_transcription_audio(wav_file)
+    segments, info = model.transcribe(audio, vad_filter=True, word_timestamps=True)
     words: list[TimedWord] = []
     for segment in segments:
         segment_words = getattr(segment, "words", None)

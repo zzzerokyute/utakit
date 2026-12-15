@@ -2,6 +2,7 @@ import os
 import subprocess
 import tempfile
 import unittest
+import wave
 from pathlib import Path
 from unittest.mock import patch
 
@@ -9,6 +10,7 @@ from yt2karaoke.download import mono_is_current
 from yt2karaoke.pronounce import charsiu_prefix, g2p_prompts, g2p_surface, pronunciation_required
 from yt2karaoke.separate import _run_crispasr, ensure_stems, resolve_crispasr, stem_output_names
 from yt2karaoke.song import PLAYBACK_NAME, TimedWord
+from yt2karaoke.transcribe import load_transcription_audio
 from yt2karaoke.translate import lyric_chunks, madlad_prompt, require_target
 
 
@@ -29,6 +31,20 @@ class PromptTest(unittest.TestCase):
         self.assertEqual(madlad_prompt("EN", "0 1"), "<2en> 0 1")
         with self.assertRaises(ValueError):
             require_target("../en")
+
+
+class TranscriptionAudioTest(unittest.TestCase):
+    def test_loads_16k_mono_wav_without_pyav(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            path = Path(raw) / "audio.16k.wav"
+            with wave.open(str(path), "wb") as handle:
+                handle.setnchannels(1)
+                handle.setsampwidth(2)
+                handle.setframerate(16000)
+                handle.writeframes(b"\x00\x40" * 16000)
+            audio = load_transcription_audio(path)
+        self.assertEqual(audio.shape, (16000,))
+        self.assertAlmostEqual(float(audio[0]), 0.5, places=4)
 
 
 class MonoTest(unittest.TestCase):

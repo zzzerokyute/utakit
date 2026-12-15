@@ -6,6 +6,7 @@ requires-python = ">=3.14"
 dependencies = [
     "faster-whisper>=1.2.1",
     "ffmpeg-python>=0.2.0",
+    "torch>=2.6",
     "transformers>=4.46",
     "yt-dlp>=2026.12.12",
 ]
