@@ -7,8 +7,10 @@ from yt2karaoke.song import (
     INSTRUMENTAL_NAME,
     PLAYBACK_NAME,
     RECORD_NAME,
+    SCHEMA_VERSION,
     TRANSCRIPTION_NAME,
     VOCALS_NAME,
+    LyricLine,
     TimedWord,
     is_complete,
     load_song,
@@ -39,9 +41,10 @@ class SongFromInfoTest(unittest.TestCase):
             _info(),
             source_url="https://www.youtube.com/watch?v=dQw4w9WgXcQ",
             thumbnail="cover.webp",
-            transcript=(),
         )
+        self.assertEqual(song.schema_version, SCHEMA_VERSION)
         self.assertEqual(song.id, "dQw4w9WgXcQ")
+        self.assertEqual(song.title, "Never Gonna Give You Up")
         self.assertEqual(song.artist, "Rick Astley")
         self.assertIsNone(song.album)
         self.assertEqual(song.year, 2009)
@@ -51,13 +54,27 @@ class SongFromInfoTest(unittest.TestCase):
         self.assertEqual(song.files.transcription, TRANSCRIPTION_NAME)
         self.assertEqual(song.files.thumbnail, "cover.webp")
 
+    def test_cleans_lyric_video_title_and_extracts_artist(self) -> None:
+        info = {
+            "id": "WHdGjadvqlM",
+            "title": "Probably - YOASOBI (Lirik Lagu Terjemahan) ~ Bokura wa nankai datte kitto, sou nannen datte kitto",
+            "uploader": "DeLirik",
+            "channel": "DeLirik",
+            "duration": 258,
+        }
+        song = song_from_info(info, source_url="https://example.test/song", thumbnail=None)
+        self.assertEqual(song.title, "Probably")
+        self.assertEqual(song.artist, "YOASOBI")
+
     def test_prefers_explicit_music_fields(self) -> None:
         info = _info()
+        info["track"] = "Never Gonna Give You Up"
         info["artist"] = "Astley"
         info["album"] = "Whenever You Need Somebody"
         info["release_year"] = 1987
         info["genre"] = "Pop"
-        song = song_from_info(info, source_url="https://example.test/song", thumbnail=None, transcript=())
+        song = song_from_info(info, source_url="https://example.test/song", thumbnail=None)
+        self.assertEqual(song.title, "Never Gonna Give You Up")
         self.assertEqual(song.artist, "Astley")
         self.assertEqual(song.album, "Whenever You Need Somebody")
         self.assertEqual(song.year, 1987)
@@ -68,22 +85,31 @@ class SongFromInfoTest(unittest.TestCase):
         info = _info()
         info["id"] = "../outside"
         with self.assertRaises(ValueError):
-            song_from_info(info, source_url="https://example.test/song", thumbnail=None, transcript=())
+            song_from_info(info, source_url="https://example.test/song", thumbnail=None)
 
 
 def _finished_song():
-    song = song_from_info(
+    return song_from_info(
         _info(),
         source_url="https://www.youtube.com/watch?v=dQw4w9WgXcQ",
         thumbnail="cover.webp",
-        transcript=(TimedWord("never", 0.0, 0.4, pronunciation="ˈnɛvɚ"),),
+        lines=(
+            LyricLine(
+                text="Never",
+                start=0.0,
+                end=0.4,
+                words=(TimedWord("Never", 0.0, 0.4, ipa="ˈnɛvɚ"),),
+                translation=(("en", "Never"),),
+                section="Verse 1",
+            ),
+        ),
         language="en",
         language_probability=0.99,
         vocals=VOCALS_NAME,
         instrumental=INSTRUMENTAL_NAME,
-        translation=(("en", "never"),),
+        lyrics_source="lrclib",
+        alignment_source="ctc",
     )
-    return song
 
 
 class SkipTest(unittest.TestCase):
@@ -109,14 +135,16 @@ class SkipTest(unittest.TestCase):
             song = _finished_song()
             save_song(song, directory)
             self._write_media(directory)
-            self.assertTrue(should_skip(directory, force=False, translate_to="en", require_pronunciation=True))
-            self.assertFalse(should_skip(directory, force=True, translate_to="en", require_pronunciation=True))
+            self.assertTrue(should_skip(directory, force=False, translate_to="en"))
+            self.assertFalse(should_skip(directory, force=True, translate_to="en"))
             loaded = load_song(directory / RECORD_NAME)
             self.assertEqual(loaded, song)
             self.assertEqual(loaded.language, "en")
-            self.assertEqual(loaded.language_probability, 0.99)
-            self.assertEqual(dict(loaded.translation), {"en": "never"})
+            self.assertEqual(loaded.lyrics_source, "lrclib")
+            self.assertEqual(loaded.alignment_source, "ctc")
+            self.assertEqual(dict(loaded.lines[0].translation), {"en": "Never"})
             record = json.loads((directory / RECORD_NAME).read_text(encoding="utf-8"))
+            self.assertEqual(record["schema_version"], SCHEMA_VERSION)
             self.assertEqual(record["files"]["vocals"], VOCALS_NAME)
             self.assertFalse((directory / f".{RECORD_NAME}.tmp").exists())
 
@@ -127,9 +155,9 @@ class SkipTest(unittest.TestCase):
             save_song(song, directory)
             self._write_media(directory)
             (directory / VOCALS_NAME).unlink()
-            self.assertFalse(is_complete(directory, translate_to="en", require_pronunciation=True))
+            self.assertFalse(is_complete(directory, translate_to="en"))
             (directory / VOCALS_NAME).write_bytes(b"vox")
-            self.assertFalse(should_skip(directory, force=False, translate_to="fr", require_pronunciation=True))
+            self.assertFalse(should_skip(directory, force=False, translate_to="fr"))
 
     def test_missing_audio_is_not_complete(self) -> None:
         with tempfile.TemporaryDirectory() as raw:
@@ -138,7 +166,6 @@ class SkipTest(unittest.TestCase):
                 _info(),
                 source_url="https://www.youtube.com/watch?v=dQw4w9WgXcQ",
                 thumbnail="cover.webp",
-                transcript=(),
             )
             save_song(song, directory)
             (directory / TRANSCRIPTION_NAME).write_bytes(b"wav")

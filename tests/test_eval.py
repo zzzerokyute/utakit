@@ -15,6 +15,7 @@ from yt2karaoke.song import (
     PLAYBACK_NAME,
     TRANSCRIPTION_NAME,
     VOCALS_NAME,
+    LyricLine,
     TimedWord,
     save_song,
     song_from_info,
@@ -82,15 +83,22 @@ class EvalTest(unittest.TestCase):
                 {"id": "abc", "title": "Test"},
                 source_url="https://example.test",
                 thumbnail=None,
-                transcript=(
-                    TimedWord("Hello", 0.0, 0.8, pronunciation="həloʊ"),
-                    TimedWord("world", 0.9, 1.8, pronunciation="wɜrld"),
+                lines=(
+                    LyricLine(
+                        text="Hello world",
+                        start=0.0,
+                        end=1.8,
+                        words=(
+                            TimedWord("Hello", 0.0, 0.8, ipa="həloʊ"),
+                            TimedWord("world", 0.9, 1.8, ipa="wɜrld"),
+                        ),
+                        translation=(("en", "Hello world"),),
+                    ),
                 ),
                 language="en",
                 language_probability=0.99,
                 vocals=VOCALS_NAME,
                 instrumental=INSTRUMENTAL_NAME,
-                translation=(("en", "Hello world"),),
             )
             save_song(song, song_dir)
             report = evaluate_song(song_dir, ref_dir)

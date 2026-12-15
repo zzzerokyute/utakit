@@ -1,10 +1,13 @@
-"""Song record and the `.data/<id>/` layout."""
+"""Song record (schema v2) and the `.data/<id>/` layout."""
 
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 from pathlib import Path
+
+SCHEMA_VERSION = 2
 
 PLAYBACK_NAME = "audio.wav"
 TRANSCRIPTION_NAME = "audio.16k.wav"
@@ -14,20 +17,58 @@ RECORD_NAME = "song.json"
 
 _COVER_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
 
+_DECORATION_PATTERNS = (
+    re.compile(r"\s*[~～]\s*.*$"),
+    re.compile(r"\s*\|\s*.*$"),
+    re.compile(r"\s*【[^】]*】"),
+    re.compile(
+        r"\s*[\(\[]\s*(?:official|lyric|lyrics|lirik|mv|music video|audio|sub|subs|terjemahan|romaji|eng|indo|hd|4k)[^\)\]]*[\)\]]",
+        re.IGNORECASE,
+    ),
+)
+_GENERIC_CHANNEL_RE = re.compile(
+    r"(?:lirik|lyric|lyrics|terjemahan|subs?|translate|karaoke|topic|vevo)",
+    re.IGNORECASE,
+)
+
 
 @dataclass(frozen=True)
 class TimedWord:
     word: str
     start: float
     end: float
-    pronunciation: str | None = None
+    romanized: str | None = None
+    ipa: str | None = None
 
     def to_dict(self) -> dict:
         return {
             "word": self.word,
             "start": self.start,
             "end": self.end,
-            "pronunciation": self.pronunciation,
+            "romanized": self.romanized,
+            "ipa": self.ipa,
+        }
+
+
+@dataclass(frozen=True)
+class LyricLine:
+    text: str
+    start: float
+    end: float
+    words: tuple[TimedWord, ...]
+    romanized: str | None = None
+    translation: tuple[tuple[str, str], ...] = ()
+    section: str | None = None
+
+    def to_dict(self) -> dict:
+        return {
+            "section": self.section,
+            "text": self.text,
+            "romanized": self.romanized,
+            "start": self.start,
+            "end": self.end,
+            "translation": dict(self.translation),
+            "words": [word.to_dict() for word in self.words],
         }
 
 
@@ -60,13 +101,16 @@ class Song:
     genre: str | None
     duration: float | None
     files: SongFiles
-    transcript: tuple[TimedWord, ...]
+    lines: tuple[LyricLine, ...] = ()
     language: str | None = None
     language_probability: float | None = None
-    translation: tuple[tuple[str, str], ...] = ()
+    lyrics_source: str | None = None
+    alignment_source: str | None = None
+    schema_version: int = SCHEMA_VERSION
 
     def to_dict(self) -> dict:
         return {
+            "schema_version": self.schema_version,
             "id": self.id,
             "source_url": self.source_url,
             "title": self.title,
@@ -77,9 +121,10 @@ class Song:
             "duration": self.duration,
             "language": self.language,
             "language_probability": self.language_probability,
+            "lyrics_source": self.lyrics_source,
+            "alignment_source": self.alignment_source,
             "files": self.files.to_dict(),
-            "transcript": [word.to_dict() for word in self.transcript],
-            "translation": dict(self.translation),
+            "lines": [line.to_dict() for line in self.lines],
         }
 
 
@@ -93,25 +138,63 @@ def song_directory(data_dir: Path, source_id: str) -> Path:
     return data_dir / require_id(source_id)
 
 
+def clean_video_title(raw_title: str) -> str:
+    cleaned = raw_title.strip()
+    for pattern in _DECORATION_PATTERNS:
+        cleaned = pattern.sub("", cleaned).strip()
+    return cleaned or raw_title.strip()
+
+
+def extract_title_and_artist(info: dict, source_id: str) -> tuple[str, str | None]:
+    explicit_track = _text(info.get("track"))
+    explicit_artist = _first_present(info, ("artist", "creator"))
+    raw_title = _text(info.get("title")) or source_id
+    uploader = _first_present(info, ("uploader", "channel"))
+
+    if explicit_track and explicit_artist:
+        return explicit_track, explicit_artist
+
+    cleaned_title = clean_video_title(raw_title)
+    if explicit_artist:
+        return explicit_track or cleaned_title, explicit_artist
+
+    if " - " in cleaned_title:
+        left, right = (part.strip() for part in cleaned_title.split(" - ", 1))
+        if left and right:
+            if uploader and left.lower() == uploader.lower():
+                return right, left
+            if uploader and right.lower() == uploader.lower():
+                return left, right
+            # Lyric-video channels often use "Title - ARTIST (Lirik ...)"
+            if (uploader and _GENERIC_CHANNEL_RE.search(uploader)) or (
+                right.isupper() and not left.isupper()
+            ):
+                return left, right
+            return right, left
+
+    return explicit_track or cleaned_title, uploader
+
+
 def song_from_info(
     info: dict,
     *,
     source_url: str,
     thumbnail: str | None,
-    transcript: tuple[TimedWord, ...],
+    lines: tuple[LyricLine, ...] = (),
     language: str | None = None,
     language_probability: float | None = None,
     vocals: str | None = None,
     instrumental: str | None = None,
-    translation: tuple[tuple[str, str], ...] = (),
+    lyrics_source: str | None = None,
+    alignment_source: str | None = None,
 ) -> Song:
     source_id = require_id(_required_text(info.get("id"), "id"))
-    title = _text(info.get("title")) or source_id
+    title, artist = extract_title_and_artist(info, source_id)
     return Song(
         id=source_id,
         source_url=source_url,
         title=title,
-        artist=_first_present(info, ("artist", "uploader", "channel")),
+        artist=artist,
         album=_text(info.get("album")),
         year=_year(info),
         genre=_genre(info),
@@ -123,10 +206,12 @@ def song_from_info(
             vocals=_file_name(vocals) if vocals else None,
             instrumental=_file_name(instrumental) if instrumental else None,
         ),
-        transcript=transcript,
+        lines=lines,
         language=_language_tag(language) if language else None,
         language_probability=language_probability,
-        translation=_translation(translation),
+        lyrics_source=lyrics_source,
+        alignment_source=alignment_source,
+        schema_version=SCHEMA_VERSION,
     )
 
 
@@ -143,14 +228,18 @@ def load_song(path: Path) -> Song:
     data = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(data, dict):
         raise ValueError("song record must be an object")
+    version = data.get("schema_version")
+    if version != SCHEMA_VERSION:
+        raise ValueError(f"unsupported schema_version: {version!r}")
     files = data.get("files")
     if not isinstance(files, dict):
         raise ValueError("song files must be an object")
-    raw_transcript = data.get("transcript")
-    if not isinstance(raw_transcript, list):
-        raise ValueError("transcript must be a list")
+    raw_lines = data.get("lines")
+    if not isinstance(raw_lines, list):
+        raise ValueError("lines must be a list")
     thumbnail = files.get("thumbnail")
     return Song(
+        schema_version=SCHEMA_VERSION,
         id=require_id(_required_text(data.get("id"), "id")),
         source_url=_required_text(data.get("source_url"), "source_url"),
         title=_required_text(data.get("title"), "title"),
@@ -166,10 +255,11 @@ def load_song(path: Path) -> Song:
             vocals=_optional_file_name(files.get("vocals")),
             instrumental=_optional_file_name(files.get("instrumental")),
         ),
-        transcript=tuple(_word(item) for item in raw_transcript),
+        lines=tuple(_line(item) for item in raw_lines),
         language=_optional_language(data.get("language")),
         language_probability=_optional_float(data.get("language_probability")),
-        translation=_translation_map(data.get("translation", {})),
+        lyrics_source=_optional_text(data.get("lyrics_source")),
+        alignment_source=_optional_text(data.get("alignment_source")),
     )
 
 
@@ -177,7 +267,6 @@ def is_complete(
     directory: Path,
     *,
     translate_to: str | None = None,
-    require_pronunciation: bool = False,
 ) -> bool:
     record = directory / RECORD_NAME
     if not record.is_file():
@@ -192,16 +281,16 @@ def is_complete(
         return False
     if song.files.thumbnail and not (directory / song.files.thumbnail).is_file():
         return False
-    if not song.language:
+    if not song.language or not song.lines:
         return False
     if not song.files.vocals or not (directory / song.files.vocals).is_file():
         return False
     if not song.files.instrumental or not (directory / song.files.instrumental).is_file():
         return False
-    if require_pronunciation and any(word.pronunciation is None for word in song.transcript):
-        return False
-    if translate_to and dict(song.translation).get(translate_to) is None:
-        return False
+    if translate_to:
+        for line in song.lines:
+            if line.text.strip() and dict(line.translation).get(translate_to) is None:
+                return False
     return True
 
 
@@ -210,13 +299,8 @@ def should_skip(
     *,
     force: bool,
     translate_to: str | None = None,
-    require_pronunciation: bool = False,
 ) -> bool:
-    return not force and is_complete(
-        directory,
-        translate_to=translate_to,
-        require_pronunciation=require_pronunciation,
-    )
+    return not force and is_complete(directory, translate_to=translate_to)
 
 
 def cover_suffix(url: str) -> str:
@@ -226,14 +310,32 @@ def cover_suffix(url: str) -> str:
     return ".jpg"
 
 
+def _line(item: object) -> LyricLine:
+    if not isinstance(item, dict):
+        raise ValueError("line entry must be an object")
+    raw_words = item.get("words")
+    if not isinstance(raw_words, list):
+        raise ValueError("line words must be a list")
+    return LyricLine(
+        text=_required_text(item.get("text"), "text"),
+        start=_required_float(item.get("start"), "start"),
+        end=_required_float(item.get("end"), "end"),
+        words=tuple(_word(w) for w in raw_words),
+        romanized=_optional_text(item.get("romanized")),
+        translation=_translation_map(item.get("translation", {})),
+        section=_optional_text(item.get("section")),
+    )
+
+
 def _word(item: object) -> TimedWord:
     if not isinstance(item, dict):
-        raise ValueError("transcript entry must be an object")
+        raise ValueError("word entry must be an object")
     return TimedWord(
         word=_required_text(item.get("word"), "word"),
         start=_required_float(item.get("start"), "start"),
         end=_required_float(item.get("end"), "end"),
-        pronunciation=_optional_text(item["pronunciation"]) if "pronunciation" in item and item["pronunciation"] is not None else None,
+        romanized=_optional_text(item.get("romanized")),
+        ipa=_optional_text(item.get("ipa")),
     )
 
 

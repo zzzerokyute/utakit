@@ -74,7 +74,6 @@ def find_uncovered_vocal_gaps(
     if duration <= 0.0:
         return 0.0, ()
 
-    # Build candidate gaps from sorted intervals
     sorted_iv = sorted(intervals)
     candidates: list[tuple[float, float]] = []
     cursor = 0.0
@@ -88,7 +87,6 @@ def find_uncovered_vocal_gaps(
     gaps: list[VocalGap] = []
     uncovered_sec = 0.0
     for g_start, g_end in candidates:
-        # Check 1s windows inside the gap
         active_windows = 0
         rms_sum = 0.0
         t = g_start
@@ -140,54 +138,56 @@ def count_timestamp_anomalies(words: list[tuple[str, float, float]]) -> tuple[in
     return zero_dur, non_mono, cross_pause
 
 
-def evaluate_song(song_dir: Path, ref_dir: Path) -> EvalReport:
+def _extract_fields(song_dir: Path) -> tuple[str, list[tuple[str, float, float]], str, str, str]:
     record_path = song_dir / RECORD_NAME
-    song = load_song(record_path)
     raw = json.loads(record_path.read_text(encoding="utf-8"))
+    if raw.get("schema_version") == 2:
+        song = load_song(record_path)
+        words_meta = [(w.word, w.start, w.end) for line in song.lines for w in line.words]
+        hyp_text = "".join(line.text for line in song.lines)
+        hyp_rom = "".join(line.romanized or "" for line in song.lines)
+        hyp_en = " ".join(dict(line.translation).get("en", "") for line in song.lines).strip()
+        wav_name = song.files.transcription or TRANSCRIPTION_NAME
+        return hyp_text, words_meta, hyp_rom, hyp_en, wav_name
 
-    # Use raw transcript words (or lines if transcript empty)
-    words_meta = [(w.word, w.start, w.end) for w in song.transcript]
-    intervals = [(w.start, w.end) for w in song.transcript]
+    # Legacy v1 fallback for comparing old .data/WHdGjadvqlM/song.json
+    transcript = raw.get("transcript", [])
+    words_meta = [(w["word"], float(w["start"]), float(w["end"])) for w in transcript]
+    hyp_text = "".join(w["word"] for w in transcript)
+    hyp_rom = "".join((w.get("romanized") or w.get("pronunciation") or "") for w in transcript)
+    hyp_en = (raw.get("translation") or {}).get("en", "")
+    wav_name = (raw.get("files") or {}).get("transcription") or TRANSCRIPTION_NAME
+    return hyp_text, words_meta, hyp_rom, hyp_en, wav_name
 
-    # Lyric similarity
+
+def evaluate_song(song_dir: Path, ref_dir: Path) -> EvalReport:
+    hyp_text, words_meta, hyp_rom, hyp_en, wav_name = _extract_fields(song_dir)
+    intervals = [(s, e) for _, s, e in words_meta]
+
     ref_lyrics = _read_reference_lines(ref_dir / "lyrics.txt")
     if ref_lyrics:
         ref_norm = _normalize_text("".join(ref_lyrics))
-        hyp_norm = _normalize_text("".join(w.word for w in song.transcript))
+        hyp_norm = _normalize_text(hyp_text)
         lyric_sim = SequenceMatcher(None, ref_norm, hyp_norm).ratio()
         ref_chars = len(ref_norm)
         hyp_chars = len(hyp_norm)
     else:
         lyric_sim = None
         ref_chars = 0
-        hyp_chars = len(_normalize_text("".join(w.word for w in song.transcript)))
+        hyp_chars = len(_normalize_text(hyp_text))
 
-    # Vocal coverage
-    wav_path = song_dir / (song.files.transcription or TRANSCRIPTION_NAME)
+    wav_path = song_dir / wav_name
     uncovered_sec, gaps = find_uncovered_vocal_gaps(wav_path, intervals)
-
-    # Timestamp health
     zero_dur, non_mono, cross_pause = count_timestamp_anomalies(words_meta)
 
-    # Romanization similarity
     ref_rom = _read_reference_lines(ref_dir / "romanized.txt")
     rom_sim: float | None = None
     if ref_rom:
-        ref_rom_norm = _normalize_text("".join(ref_rom))
-        raw_lines = raw.get("lines") or []
-        if raw_lines and any(line.get("romanized") for line in raw_lines):
-            hyp_rom = "".join(line.get("romanized") or "" for line in raw_lines)
-        else:
-            hyp_rom = "".join(
-                getattr(w, "romanized", None) or w.pronunciation or "" for w in song.transcript
-            )
         hyp_rom_norm = _normalize_text(hyp_rom)
         if hyp_rom_norm:
-            rom_sim = SequenceMatcher(None, ref_rom_norm, hyp_rom_norm).ratio()
+            rom_sim = SequenceMatcher(None, _normalize_text("".join(ref_rom)), hyp_rom_norm).ratio()
 
-    # Translation similarity & repetition
     ref_en = _read_reference_lines(ref_dir / "en.txt")
-    hyp_en = dict(song.translation).get("en", "")
     trans_sim: float | None = None
     if ref_en and hyp_en:
         trans_sim = SequenceMatcher(
