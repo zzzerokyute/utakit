@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import functools
 from dataclasses import dataclass
 from pathlib import Path
 
+from utakit.runtime import detect_ct2_device
 from utakit.song import TimedWord
 
 MODEL_NAME = "deepdml/faster-whisper-large-v3-turbo-ct2"
@@ -219,10 +221,16 @@ def clean_timestamps(
     return tuple(items)
 
 
-def detect_language(wav_file: Path) -> tuple[str, float]:
+@functools.lru_cache(maxsize=1)
+def _load_whisper_model():
     from faster_whisper import WhisperModel
 
-    model = WhisperModel(MODEL_NAME, device="mps", compute_type="int8_bfloat16")
+    device, compute_type = detect_ct2_device()
+    return WhisperModel(MODEL_NAME, device=device, compute_type=compute_type)
+
+
+def detect_language(wav_file: Path) -> tuple[str, float]:
+    model = _load_whisper_model()
     audio = load_transcription_audio(wav_file)
     # Use a 30s vocal-active slice if possible
     sample = audio[: 30 * 16000]
@@ -237,9 +245,7 @@ def detect_language(wav_file: Path) -> tuple[str, float]:
 
 
 def transcribe(wav_file: Path) -> Transcript:
-    from faster_whisper import WhisperModel
-
-    model = WhisperModel(MODEL_NAME, device="mps", compute_type="int8_bfloat16")
+    model = _load_whisper_model()
     audio = load_transcription_audio(wav_file)
     segments, info = model.transcribe(
         audio,

@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import functools
 from difflib import SequenceMatcher
 from pathlib import Path
 
 from utakit.lyrics import LyricDraft
 from utakit.romanize import align_text_for_ctc, format_line_romanized, tokenize_and_romanize_line
+from utakit.runtime import detect_torch_device
 from utakit.song import LyricLine, TimedWord
 from utakit.transcribe import load_transcription_audio
 
@@ -193,6 +195,19 @@ def align_emissions(
     return tuple(lines)
 
 
+@functools.lru_cache(maxsize=1)
+def _load_aligner_bundle(device_name: str):
+    import torch
+    from torchaudio.pipelines import MMS_FA as bundle
+
+    device = torch.device(device_name)
+    model = bundle.get_model().to(device)
+    model.eval()
+    tokenizer = bundle.get_tokenizer()
+    aligner = bundle.get_aligner()
+    return model, tokenizer, aligner
+
+
 def align_lines_ctc(
     drafts: tuple[LyricDraft, ...],
     wav_file: Path,
@@ -201,22 +216,19 @@ def align_lines_ctc(
     if not drafts:
         return ()
     import torch
-    from torchaudio.pipelines import MMS_FA as bundle
 
     audio = load_transcription_audio(wav_file)
     audio_duration = len(audio) / 16000.0
     prepared = _prepare_line_words(drafts, language)
 
-    device = torch.device("mps" if torch.backends.mps.is_available() else "cpu")
-    model = bundle.get_model().to(device)
-    model.eval()
+    device_name = detect_torch_device()
+    model, tokenizer, aligner = _load_aligner_bundle(device_name)
+    device = torch.device(device_name)
     waveform = torch.from_numpy(audio).unsqueeze(0).to(device)
     with torch.inference_mode():
         emission, _ = model(waveform)
     emission = emission.cpu()
 
-    tokenizer = bundle.get_tokenizer()
-    aligner = bundle.get_aligner()
     return align_emissions(drafts, prepared, emission, tokenizer, aligner, audio_duration)
 
 

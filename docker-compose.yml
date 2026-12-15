@@ -1,0 +1,33 @@
+services:
+  utakit:
+    build:
+      context: .
+      target: cpu
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./.data:/data
+      - utakit-cache:/cache
+    restart: unless-stopped
+
+  utakit-cuda:
+    profiles: ["cuda"]
+    build:
+      context: .
+      target: cuda
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./.data:/data
+      - utakit-cache:/cache
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    restart: unless-stopped
+
+volumes:
+  utakit-cache:

@@ -4,29 +4,16 @@ from __future__ import annotations
 
 import argparse
 import json
-import shutil
+import os
 import sys
 from pathlib import Path
 
-from utakit.align import align_lines_ctc
-from utakit.download import ensure_audio, ensure_mono, ensure_thumbnail, fetch_info
-from utakit.export import write_exports
-from utakit.lyrics import acquire_lyrics
-from utakit.separate import ensure_stems
-from utakit.song import (
-    INSTRUMENTAL_NAME,
-    RECORD_NAME,
-    TRANSCRIPTION_NAME,
-    VOCALS_NAME,
-    extract_title_and_artist,
-    load_song,
-    require_id,
-    save_song,
-    should_skip,
-    song_directory,
-    song_from_info,
-)
-from utakit.translate import require_target, translate_lines
+from utakit.pipeline import PipelineEvent, PipelineOptions, process_song
+from utakit.runtime import check_environment
+
+
+def _default_data_dir() -> Path:
+    return Path(os.environ.get("UTAKIT_DATA_DIR", ".data"))
 
 
 def _parse_export_formats(raw: str | None) -> tuple[str, ...]:
@@ -45,110 +32,118 @@ def run(
     fetch_lyrics: bool = True,
     export_formats: tuple[str, ...] = (),
 ) -> Path:
-    info = fetch_info(url)
-    raw_id = info.get("id")
-    if not isinstance(raw_id, str) or not raw_id.strip():
-        raise ValueError("missing id")
-    source_id = require_id(raw_id.strip())
-    directory = song_directory(data_dir, source_id)
-    if force and directory.exists():
-        shutil.rmtree(directory)
-    existing = _load_existing(directory)
-    target = require_target(translate_to) if translate_to else None
-
-    if lyrics_file is None and should_skip(directory, force=force, translate_to=target):
-        if export_formats and existing is not None:
-            write_exports(existing, directory, export_formats, translation_lang=target)
-        return directory / RECORD_NAME
-
-    directory.mkdir(parents=True, exist_ok=True)
-    ensure_audio(url, directory)
-    ensure_stems(directory)
-    ensure_mono(directory)
-    thumbnail = ensure_thumbnail(info.get("thumbnail"), directory)
-
-    if existing and existing.lines and existing.language and lyrics_file is None:
-        lines = existing.lines
-        language = existing.language
-        language_probability = existing.language_probability
-        lyrics_source = existing.lyrics_source
-        alignment_source = existing.alignment_source
-    else:
-        title, artist = extract_title_and_artist(info, source_id)
-        duration = info.get("duration") if isinstance(info.get("duration"), (int, float)) else None
-        acquired = acquire_lyrics(
-            directory / TRANSCRIPTION_NAME,
-            title=title,
-            artist=artist,
-            duration=float(duration) if duration is not None else None,
+    """Process a song URL and return the path to ``song.json``."""
+    result = process_song(
+        url,
+        PipelineOptions(
+            data_dir=data_dir,
+            force=force,
+            translate_to=translate_to,
             lyrics_file=lyrics_file,
             fetch_lyrics=fetch_lyrics,
-        )
-        language = acquired.language
-        language_probability = acquired.language_probability
-        lyrics_source = acquired.source
-        lines = align_lines_ctc(acquired.lines, directory / TRANSCRIPTION_NAME, language)
-        alignment_source = "ctc"
-
-    if target:
-        lines = translate_lines(lines, target)
-
-    song = song_from_info(
-        info,
-        source_url=url,
-        thumbnail=thumbnail,
-        lines=lines,
-        language=language,
-        language_probability=language_probability,
-        vocals=VOCALS_NAME,
-        instrumental=INSTRUMENTAL_NAME,
-        lyrics_source=lyrics_source,
-        alignment_source=alignment_source,
+            export_formats=export_formats,
+        ),
     )
-    record_path = save_song(song, directory)
-    if export_formats:
-        write_exports(song, directory, export_formats, translation_lang=target)
-    return record_path
+    return result.record_path
+
+
+def _run_doctor() -> int:
+    report = check_environment()
+    print(json.dumps(report, indent=2))
+    ok = bool(report.get("ffmpeg_available")) and bool(report.get("crispasr_available"))
+    return 0 if ok else 1
+
+
+def _run_serve(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="utakit serve",
+        description="Start the utakit HTTP/SSE API server.",
+    )
+    parser.add_argument("--host", default="0.0.0.0", help="bind host (default: 0.0.0.0)")
+    parser.add_argument("--port", default=8000, type=int, help="bind port (default: 8000)")
+    parser.add_argument(
+        "--data-dir",
+        default=_default_data_dir(),
+        type=Path,
+        help="root for song folders (default: $UTAKIT_DATA_DIR or .data)",
+    )
+    parser.add_argument(
+        "--cors-origins",
+        default=None,
+        help="comma-separated CORS origins (default: *)",
+    )
+    args = parser.parse_args(argv)
+
+    try:
+        import uvicorn
+        from utakit.server import create_app
+    except ImportError:
+        print(
+            "utakit: server dependencies missing. Install server extras with: uv sync --extra server",
+            file=sys.stderr,
+        )
+        return 1
+
+    origins = (
+        tuple(part.strip() for part in args.cors_origins.split(",") if part.strip())
+        if args.cors_origins
+        else None
+    )
+    app = create_app(data_dir=args.data_dir, cors_origins=origins)
+    uvicorn.run(app, host=args.host, port=args.port)
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
+    args_list = list(sys.argv[1:] if argv is None else argv)
+    if args_list and args_list[0] == "serve":
+        return _run_serve(args_list[1:])
+    if args_list and args_list[0] == "doctor":
+        return _run_doctor()
+
     parser = argparse.ArgumentParser(
         prog="utakit",
         description="Download a song, acquire & align lyrics, romanize, translate, and export karaoke.",
     )
     parser.add_argument("url", help="yt-dlp source URL")
-    parser.add_argument("--data-dir", default=Path(".data"), type=Path, help="root for song folders (default: .data)")
+    parser.add_argument(
+        "--data-dir",
+        default=_default_data_dir(),
+        type=Path,
+        help="root for song folders (default: $UTAKIT_DATA_DIR or .data)",
+    )
     parser.add_argument("--force", action="store_true", help="rebuild this song even if it is already complete")
     parser.add_argument("--translate-to", default=None, help="language code to translate the lyrics into")
     parser.add_argument("--lyrics", default=None, type=Path, help="path to reference lyrics (.txt or .lrc)")
     parser.add_argument("--no-fetch-lyrics", action="store_true", help="skip LRCLIB lookup and use Whisper ASR")
     parser.add_argument("--export", default=None, help="comma-separated export formats: lrc,ass,vtt")
-    args = parser.parse_args(argv)
+    parser.add_argument("--json-events", action="store_true", help="emit NDJSON pipeline events to stdout")
+    args = parser.parse_args(args_list)
+
+    def _emit_json(event: PipelineEvent) -> None:
+        print(json.dumps(event.to_dict(), ensure_ascii=False), flush=True)
+
     try:
-        path = run(
+        result = process_song(
             args.url,
-            args.data_dir,
-            force=args.force,
-            translate_to=args.translate_to,
-            lyrics_file=args.lyrics,
-            fetch_lyrics=not args.no_fetch_lyrics,
-            export_formats=_parse_export_formats(args.export),
+            PipelineOptions(
+                data_dir=args.data_dir,
+                force=args.force,
+                translate_to=args.translate_to,
+                lyrics_file=args.lyrics,
+                fetch_lyrics=not args.no_fetch_lyrics,
+                export_formats=_parse_export_formats(args.export),
+            ),
+            on_event=_emit_json if args.json_events else None,
         )
     except Exception as exc:
-        print(f"utakit: {exc}", file=sys.stderr)
+        if not args.json_events:
+            print(f"utakit: {exc}", file=sys.stderr)
         return 1
-    print(path)
+
+    if not args.json_events:
+        print(result.record_path)
     return 0
-
-
-def _load_existing(directory: Path):
-    record = directory / RECORD_NAME
-    if not record.is_file():
-        return None
-    try:
-        return load_song(record)
-    except (OSError, json.JSONDecodeError, ValueError, KeyError, TypeError):
-        return None
 
 
 if __name__ == "__main__":

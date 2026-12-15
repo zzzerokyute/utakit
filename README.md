@@ -153,3 +153,63 @@ uv run python -m utakit.eval .data/<id> .data/test-lab/<name>
 ```
 
 Reports lyric character similarity, uncovered vocal-energy gaps, zero-duration/non-monotonic/cross-pause timestamp anomalies, romanization similarity, and translation 3-gram repetition checks.
+
+---
+
+## Integration (Library, HTTP Service & Docker)
+
+### Python Library API
+
+```python
+from pathlib import Path
+from utakit import PipelineOptions, process_song
+
+result = process_song(
+    "https://www.youtube.com/watch?v=WHdGjadvqlM",
+    PipelineOptions(
+        data_dir=Path(".data"),
+        translate_to="en",
+        export_formats=("lrc", "ass", "vtt"),
+    ),
+    on_event=lambda e: print(e.stage, e.status),
+)
+print(result.song.title, result.record_path)
+```
+
+### HTTP / SSE Service
+
+Install the optional server dependencies and start the API server:
+
+```bash
+uv sync --extra server
+uv run utakit doctor
+uv run utakit serve --host 0.0.0.0 --port 8000
+```
+
+| Endpoint | Description |
+| --- | --- |
+| `GET /health` | Service status, `data_dir`, and `ffmpeg` / `crispasr` / device diagnostics |
+| `POST /jobs` | Submit `{url, translate_to, lyrics_text, fetch_lyrics, export_formats, force}` → `202 {id, status}` |
+| `GET /jobs` / `GET /jobs/{id}` | List jobs or inspect a job's status |
+| `GET /jobs/{id}/events` | Server-Sent Events stream of pipeline stage updates |
+| `GET /songs` / `GET /songs/{id}` | List processed songs or fetch `song.json` |
+| `GET /songs/{id}/files/{filename}` | Download `vocals.wav`, `instrumental.wav`, `cover.*`, or exported subtitles |
+| `POST /songs/{id}/export` | Generate `lrc` / `ass` / `vtt` exports on demand |
+
+### Docker & GHCR
+
+Multi-arch CPU (`latest`, `cpu`) and NVIDIA CUDA (`cuda`) images are built by [.github/workflows/docker.yml](.github/workflows/docker.yml) and published to GHCR. Mount `/data` for song outputs and `/cache` for HuggingFace / Torch / Whisper model weights:
+
+```bash
+# CPU (linux/amd64, linux/arm64)
+docker run --rm -p 8000:8000 \
+  -v "$(pwd)/.data:/data" \
+  -v utakit-cache:/cache \
+  ghcr.io/<owner>/utakit:latest
+
+# NVIDIA CUDA (linux/amd64)
+docker run --rm --gpus all -p 8000:8000 \
+  -v "$(pwd)/.data:/data" \
+  -v utakit-cache:/cache \
+  ghcr.io/<owner>/utakit:cuda
+```

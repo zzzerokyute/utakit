@@ -15,6 +15,17 @@ dependencies = [
     "yt-dlp>=2026.12.12",
 ]
 
+[project.optional-dependencies]
+server = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.32",
+]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.28",
+]
+
 [project.scripts]
 utakit = "utakit.cli:main"
 

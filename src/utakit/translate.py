@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import functools
 import re
 from pathlib import Path
 
+from utakit.runtime import detect_ct2_device
 from utakit.song import LyricLine
 
 MADLAD_MODEL = "Nextcloud-AI/madlad400-3b-mt-ct2-int8"
@@ -23,13 +25,15 @@ def madlad_prompt(target: str, text: str) -> str:
     return f"<2{require_target(target)}> {text}"
 
 
+@functools.lru_cache(maxsize=1)
 def _load_translator():
     from huggingface_hub import snapshot_download
     import ctranslate2
     from tokenizers import Tokenizer
 
+    device, compute_type = detect_ct2_device()
     model_dir = Path(snapshot_download(MADLAD_MODEL))
-    translator = ctranslate2.Translator(str(model_dir), device="cpu", compute_type="int8")
+    translator = ctranslate2.Translator(str(model_dir), device=device, compute_type=compute_type)
     tokenizer = Tokenizer.from_file(str(model_dir / "tokenizer.json"))
     return translator, tokenizer
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 from collections.abc import Callable
@@ -54,6 +55,11 @@ def _download_weights() -> Path:
 
 
 def resolve_crispasr(start: Path | None = None) -> Path:
+    env_path = os.environ.get("UTAKIT_CRISPASR", "").strip()
+    if env_path:
+        candidate = Path(env_path)
+        if candidate.is_file():
+            return candidate
     mise = shutil.which("mise")
     if mise is not None:
         for root in _mise_roots(start):
