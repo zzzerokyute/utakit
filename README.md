@@ -34,11 +34,11 @@
 Transcribing vocals with ASR alone drops quiet or belted singing passages, splits CJK text into single-character shards, and drifts across instrumental pauses. `utakit` separates **what** is sung from **when** it is sung:
 
 - **Multi-Source Audio & Stem Separation**: Downloads audio and metadata via `yt-dlp` from any supported site, then splits `vocals.wav` and `instrumental.wav` with Mel-Band RoFormer (`crispasr`).
-- **Script-Aware Lyrics Acquisition**: Uses `--lyrics` if provided, otherwise queries [LRCLIB](https://lrclib.net) while verifying that the script matches the vocal's detected language (`ja`, `ko`, `zh`, etc.), and falls back to `faster-whisper` (`vad_filter=False` + vocal-energy gap recovery) when no reference lyrics exist.
+- **Script- & Track-Verified Lyrics Acquisition**: Uses `--lyrics` if provided, otherwise samples a vocal-active slice for language detection, queries [LRCLIB](https://lrclib.net) while verifying track/artist match and native script (`ja`, `ko`, `zh`, etc.), strips credit metadata lines, and falls back to `faster-whisper` (hallucination-filtered + vocal-RMS gated + punctuation-aware ASR segmentation) when no reference lyrics exist.
 - **CTC Forced Alignment**: Aligns every word directly against the 16 kHz mono vocal stem (`audio.16k.wav`) using `torchaudio` `MMS_FA` for monotonic, offset-invariant word timings without dropped verses.
-- **Full-Line Contextual Romanization & IPA**: Resolves kanji and particles in full-line context (`fugashi` + `unidic-lite` for Japanese Hepburn romaji + IPA, Revised Romanization for Korean, `pypinyin` for Chinese) instead of isolated-token G2P.
+- **Full-Line Contextual & Mixed-Script Romanization & IPA**: Resolves kanji and particles in full-line context with per-line script detection (`fugashi` + `unidic-lite` for Japanese Hepburn romaji + IPA, Revised Romanization for Korean, `pypinyin` for Chinese) while preserving accented Latin words (e.g., Japanese × English / French).
 - **Deduplicated Line Translation**: Translates unique lines in batches via `madlad400-3b-mt-ct2-int8` with beam search and repetition penalties (`repetition_penalty=1.2`, `no_repeat_ngram_size=3`).
-- **Stage-Cached & Export-Ready**: Skips completed downloads, stems, and alignments on re-runs, and exports Enhanced `.lrc`, `.ass` (`\k` karaoke sweep), and `.vtt`.
+- **Stage-Cached & Export-Ready**: Skips completed downloads, stems, and alignments on re-runs, and exports Enhanced `.lrc`, `.ass` (`\k` karaoke sweep), and `.vtt`. Also powers the companion local-first desktop player [`kashi`](https://github.com/zzzerokyute/kashi).
 
 ## Architecture
 
