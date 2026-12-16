@@ -57,3 +57,15 @@ class RomanizeTest(unittest.TestCase):
         )
         self.assertEqual(format_line_romanized(words, original_text="一人で"), "Hitori de")
         self.assertIsNone(format_line_romanized(words, original_text="Hitori de"))
+
+    def test_mixed_japanese_french_and_per_line_script_detection(self) -> None:
+        mixed = tokenize_and_romanize_line("Bonjour café 恋をしよう", "ja")
+        roms = [rom for _, rom, _ in mixed if rom]
+        self.assertIn("bonjour", roms)
+        self.assertIn("café", roms)
+        self.assertIn("koi", roms)
+
+        # Japanese line inside an English/French song still gets Hepburn romaji + IPA
+        ja_in_en = tokenize_and_romanize_line("君に会いたい", "en")
+        self.assertTrue(any(rom == "kimi" for _, rom, _ in ja_in_en))
+        self.assertTrue(any(ipa is not None for _, _, ipa in ja_in_en))

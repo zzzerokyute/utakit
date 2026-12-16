@@ -207,6 +207,30 @@ def hangul_to_romaji(text: str) -> str:
 _MERGE_AUX_SURFACES = {"た", "だ", "ない", "なく", "なかっ", "ぬ", "ん", "ます", "まし", "てる", "てた"}
 
 
+def _has_latin_or_digit(text: str) -> bool:
+    for ch in text:
+        if ch.isdigit():
+            return True
+        if ch.isalpha() and not ("\u3040" <= ch <= "\u30ff" or "\u4e00" <= ch <= "\u9fff" or "\uac00" <= ch <= "\ud7af"):
+            return True
+    return False
+
+
+def _detect_line_script(text: str, song_language: str | None) -> str:
+    lang = (song_language or "").strip().lower()
+    has_kana = any("\u3040" <= ch <= "\u30ff" for ch in text)
+    has_hangul = any("\uac00" <= ch <= "\ud7af" for ch in text)
+    has_cjk = any("\u4e00" <= ch <= "\u9fff" for ch in text)
+
+    if has_kana:
+        return "ja"
+    if has_hangul:
+        return "ko"
+    if has_cjk:
+        return "ja" if lang == "ja" else "zh"
+    return lang
+
+
 def _tokenize_ja_line(text: str) -> tuple[tuple[str, str | None, str | None], ...]:
     tagger = _ja_tagger()
     raw_tokens: list[tuple[str, str, str]] = []
@@ -244,7 +268,7 @@ def _tokenize_ja_line(text: str) -> tuple[tuple[str, str | None, str | None], ..
         if reading:
             rom = kata_to_romaji(reading) or None
             ipa = kata_to_ipa(reading) or None
-        elif re.search(r"[A-Za-z0-9]", surface):
+        elif _has_latin_or_digit(surface):
             rom = surface.lower()
             ipa = None
         else:
@@ -281,7 +305,7 @@ def tokenize_and_romanize_line(
     cleaned = text.strip()
     if not cleaned:
         return ()
-    lang = (language or "").strip().lower()
+    lang = _detect_line_script(cleaned, language)
     if lang == "ja":
         return _tokenize_ja_line(cleaned)
     if lang in ("zh", "yue"):
