@@ -263,11 +263,39 @@ def _load_whisper_model():
     return WhisperModel(MODEL_NAME, device=device, compute_type=compute_type)
 
 
+def pick_vocal_active_slice(
+    audio,
+    *,
+    sr: int = 16000,
+    window_seconds: float = 30.0,
+    rms_threshold: float = 0.02,
+):
+    import numpy as np
+
+    win_len = int(window_seconds * sr)
+    if len(audio) <= win_len:
+        return audio
+
+    step = sr
+    start_idx = 0
+    for i in range(0, len(audio) - sr, step):
+        seg = audio[i : i + sr]
+        rms = float(np.sqrt(np.mean(seg * seg))) if len(seg) else 0.0
+        if rms >= rms_threshold:
+            start_idx = i
+            break
+
+    end_idx = min(len(audio), start_idx + win_len)
+    if end_idx - start_idx < win_len:
+        start_idx = max(0, len(audio) - win_len)
+        end_idx = len(audio)
+    return audio[start_idx:end_idx]
+
+
 def detect_language(wav_file: Path) -> tuple[str, float]:
     model = _load_whisper_model()
     audio = load_transcription_audio(wav_file)
-    # Use a 30s vocal-active slice if possible
-    sample = audio[: 30 * 16000]
+    sample = pick_vocal_active_slice(audio)
     _segments, info = model.transcribe(sample, vad_filter=False, word_timestamps=False)
     language = getattr(info, "language", None)
     probability = getattr(info, "language_probability", None)

@@ -5,7 +5,6 @@ from unittest.mock import patch
 from utakit.lyrics import (
     detect_language_from_text,
     fetch_lrclib_lyrics,
-    fetch_syncedlyrics,
     parse_lyrics_text,
     segment_asr_words,
 )
@@ -95,13 +94,14 @@ class LyricsTest(unittest.TestCase):
         for d in drafts:
             self.assertLessEqual(len(d.text), 19)
 
-    def test_fetch_syncedlyrics_strips_credits_and_verifies_script(self) -> None:
-        lrc = "[00:01.00] 作詞：Sucrette\n[00:10.00] 白いドレス着て\n[00:14.00] 透ける肌\n"
-        with patch("syncedlyrics.search", return_value=lrc):
-            drafts = fetch_syncedlyrics("Momo", "Sucrette", expected_language="ja")
-        self.assertIsNotNone(drafts)
-        assert drafts is not None
-        self.assertEqual([d.text for d in drafts], ["白いドレス着て", "透ける肌"])
-
-        with patch("syncedlyrics.search", return_value="[00:10.00] Shiroi doresu"):
-            self.assertIsNone(fetch_syncedlyrics("Momo", "Sucrette", expected_language="ja"))
+    def test_fetch_lrclib_rejects_unrelated_track_names(self) -> None:
+        wrong_song = {
+            "trackName": "It's a Cold World",
+            "artistName": "Someone Else",
+            "duration": 220,
+            "syncedLyrics": "[00:10.00] It's a cold world",
+        }
+        with patch("utakit.lyrics._lrclib_get_json", side_effect=[None, [wrong_song]]):
+            self.assertIsNone(
+                fetch_lrclib_lyrics("My Brilliant Summer", "Sucrette", 234.0, expected_language="en")
+            )

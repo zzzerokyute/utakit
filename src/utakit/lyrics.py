@@ -140,14 +140,55 @@ def _record_text(record: dict) -> str:
     return (record.get("syncedLyrics") or record.get("plainLyrics") or "").strip()
 
 
+def _normalize_match_text(text: str) -> str:
+    return re.sub(r"[\W_]+", " ", unicodedata.normalize("NFKC", text).lower()).strip()
+
+
+def _name_matches(expected: str, candidate: str) -> bool:
+    exp_norm = _normalize_match_text(expected)
+    cand_norm = _normalize_match_text(candidate)
+    if not exp_norm or not cand_norm:
+        return True
+    if exp_norm in cand_norm or cand_norm in exp_norm:
+        return True
+    exp_tokens = {tok for tok in exp_norm.split() if len(tok) > 1}
+    cand_tokens = {tok for tok in cand_norm.split() if len(tok) > 1}
+    if not exp_tokens or not cand_tokens:
+        return exp_norm == cand_norm
+    overlap = len(exp_tokens & cand_tokens)
+    return overlap / len(exp_tokens) >= 0.5
+
+
 def _pick_lrclib_record(
     records: list[dict],
     duration: float | None,
     expected_language: str | None = None,
+    *,
+    title: str | None = None,
+    artist: str | None = None,
 ) -> dict | None:
     usable = [r for r in records if isinstance(r, dict) and _record_text(r)]
     if not usable:
         return None
+    if title:
+        title_matched = [
+            r for r in usable
+            if not isinstance(r.get("trackName"), str)
+            or not r["trackName"].strip()
+            or _name_matches(title, r["trackName"])
+        ]
+        if not title_matched:
+            return None
+        usable = title_matched
+    if artist:
+        artist_matched = [
+            r for r in usable
+            if not isinstance(r.get("artistName"), str)
+            or not r["artistName"].strip()
+            or _name_matches(artist, r["artistName"])
+        ]
+        if artist_matched:
+            usable = artist_matched
     if expected_language:
         usable = [r for r in usable if script_matches_language(_record_text(r), expected_language)]
         if not usable:
@@ -196,7 +237,13 @@ def fetch_lrclib_lyrics(
         if isinstance(results, list):
             candidates.extend(r for r in results if isinstance(r, dict))
 
-        picked = _pick_lrclib_record(candidates, duration, expected_language=expected_language)
+        picked = _pick_lrclib_record(
+            candidates,
+            duration,
+            expected_language=expected_language,
+            title=title,
+            artist=artist,
+        )
         if picked:
             parsed = parse_lyrics_text(_record_text(picked))
             if parsed:
@@ -204,35 +251,6 @@ def fetch_lrclib_lyrics(
     except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, ValueError, OSError):
         return None
     return None
-
-
-def fetch_syncedlyrics(
-    title: str,
-    artist: str | None,
-    *,
-    expected_language: str | None = None,
-) -> tuple[LyricDraft, ...] | None:
-    try:
-        import syncedlyrics
-    except ImportError:
-        return None
-
-    query = f"{artist} {title}".strip() if artist else title
-    if not query:
-        return None
-
-    try:
-        raw = syncedlyrics.search(query, providers=["NetEase", "Musixmatch", "Genius"])
-    except Exception:
-        return None
-
-    if not isinstance(raw, str) or not raw.strip():
-        return None
-    if expected_language and not script_matches_language(raw, expected_language):
-        return None
-
-    parsed = parse_lyrics_text(raw)
-    return parsed or None
 
 
 def segment_asr_words(
@@ -304,18 +322,6 @@ def acquire_lyrics(
             return AcquiredLyrics(
                 lines=lrclib_drafts,
                 source="lrclib",
-                language=audio_lang,
-                language_probability=audio_prob,
-            )
-        synced_drafts = fetch_syncedlyrics(
-            title,
-            artist,
-            expected_language=audio_lang,
-        )
-        if synced_drafts:
-            return AcquiredLyrics(
-                lines=synced_drafts,
-                source="syncedlyrics",
                 language=audio_lang,
                 language_probability=audio_prob,
             )

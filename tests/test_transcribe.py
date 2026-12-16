@@ -9,6 +9,7 @@ from utakit.transcribe import (
     clean_timestamps,
     find_uncovered_vocal_spans,
     is_hallucination_text,
+    pick_vocal_active_slice,
 )
 
 
@@ -84,3 +85,11 @@ class TranscribePostProcessTest(unittest.TestCase):
         ]
         words, _ = _extract_words(segments, audio=audio, sr=sr)
         self.assertEqual([w.word for w in words], ["白い"])
+
+    def test_pick_vocal_active_slice_skips_silent_intro(self) -> None:
+        sr = 16000
+        audio = np.zeros(80 * sr, dtype=np.float32)
+        audio[40 * sr : 75 * sr] = 0.2
+        sliced = pick_vocal_active_slice(audio, sr=sr, window_seconds=30.0)
+        self.assertEqual(len(sliced), 30 * sr)
+        self.assertGreater(float(np.sqrt(np.mean(sliced * sliced))), 0.1)
