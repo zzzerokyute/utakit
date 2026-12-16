@@ -22,6 +22,11 @@ _SECTION_RE = re.compile(
     re.IGNORECASE,
 )
 _BRACKET_ONLY_RE = re.compile(r"^\[[^\]]+\]$")
+_CREDIT_LINE_RE = re.compile(
+    r"^(?:作詞|作曲|編曲|作词|作曲|编曲|lyrics?\s*by|music\s*by|arranged\s*by|vocal|mix|mastering)\s*[:：]",
+    re.IGNORECASE,
+)
+_CLAUSE_END_CHARS = set("。！？!?、,…")
 
 
 @dataclass(frozen=True)
@@ -102,12 +107,12 @@ def parse_lyrics_text(raw: str) -> tuple[LyricDraft, ...]:
         times = list(_LRC_TIME_RE.finditer(line))
         if times:
             text = _LRC_TIME_RE.sub("", line).strip()
-            if not text:
+            if not text or _CREDIT_LINE_RE.match(text):
                 continue
             for m in times:
                 drafts.append(LyricDraft(text=text, section=current_section, start=_parse_lrc_timestamp(m)))
             continue
-        if _LRC_TAG_RE.match(line) or _BRACKET_ONLY_RE.match(line):
+        if _LRC_TAG_RE.match(line) or _BRACKET_ONLY_RE.match(line) or _CREDIT_LINE_RE.match(line):
             continue
         drafts.append(LyricDraft(text=line, section=current_section))
 
@@ -201,18 +206,48 @@ def fetch_lrclib_lyrics(
     return None
 
 
+def fetch_syncedlyrics(
+    title: str,
+    artist: str | None,
+    *,
+    expected_language: str | None = None,
+) -> tuple[LyricDraft, ...] | None:
+    try:
+        import syncedlyrics
+    except ImportError:
+        return None
+
+    query = f"{artist} {title}".strip() if artist else title
+    if not query:
+        return None
+
+    try:
+        raw = syncedlyrics.search(query, providers=["NetEase", "Musixmatch", "Genius"])
+    except Exception:
+        return None
+
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    if expected_language and not script_matches_language(raw, expected_language):
+        return None
+
+    parsed = parse_lyrics_text(raw)
+    return parsed or None
+
+
 def segment_asr_words(
     words: tuple[TimedWord, ...],
     language: str | None,
     *,
     segment_breaks: tuple[int, ...] = (),
-    pause_threshold: float = 0.65,
-    max_chars: int = 28,
+    pause_threshold: float = 0.45,
+    max_chars: int = 18,
 ) -> tuple[LyricDraft, ...]:
     if not words:
         return ()
     unspaced = is_unspaced_language(language)
-    limit = max_chars if unspaced else 60
+    limit = max_chars if unspaced else 48
+    min_punct_len = 6 if unspaced else 16
     break_set = set(segment_breaks)
 
     groups: list[list[TimedWord]] = [[words[0]]]
@@ -221,7 +256,8 @@ def segment_asr_words(
         prev = words[idx - 1]
         gap = w.start - prev.end
         cur_len = sum(len(x.word) for x in groups[-1]) + (0 if unspaced else len(groups[-1]))
-        if gap >= pause_threshold or idx in break_set or cur_len >= limit:
+        prev_ends_clause = bool(prev.word) and prev.word[-1] in _CLAUSE_END_CHARS and cur_len >= min_punct_len
+        if gap >= pause_threshold or idx in break_set or cur_len >= limit or prev_ends_clause:
             groups.append([w])
         else:
             groups[-1].append(w)
@@ -268,6 +304,18 @@ def acquire_lyrics(
             return AcquiredLyrics(
                 lines=lrclib_drafts,
                 source="lrclib",
+                language=audio_lang,
+                language_probability=audio_prob,
+            )
+        synced_drafts = fetch_syncedlyrics(
+            title,
+            artist,
+            expected_language=audio_lang,
+        )
+        if synced_drafts:
+            return AcquiredLyrics(
+                lines=synced_drafts,
+                source="syncedlyrics",
                 language=audio_lang,
                 language_probability=audio_prob,
             )

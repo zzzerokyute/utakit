@@ -8,6 +8,7 @@ dependencies = [
     "ffmpeg-python>=0.2.0",
     "fugashi>=1.5.2",
     "pypinyin>=0.55.0",
+    "syncedlyrics>=1.0.1",
     "torch>=2.6",
     "torchaudio>=2.11.1",
     "transformers>=4.46",

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import functools
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -11,6 +12,10 @@ from utakit.song import TimedWord
 
 MODEL_NAME = "deepdml/faster-whisper-large-v3-turbo-ct2"
 _CJK_LANGUAGES = {"ja", "zh", "yue"}
+_HALLUCINATION_RE = re.compile(
+    r"(?:作詞|作曲|編曲|初音ミク|ご視聴ありがとう|チャンネル登録|高評価|お疲れ様でした|字幕|翻訳|thank you for watching|thanks for watching|please subscribe|amara\.org|subtitles by)",
+    re.IGNORECASE,
+)
 
 
 @dataclass(frozen=True)
@@ -37,10 +42,40 @@ def load_transcription_audio(wav_file: Path):
     return np.frombuffer(frames, dtype="<i2").astype(np.float32) / 32768.0
 
 
-def _extract_words(segments, *, offset: float = 0.0) -> tuple[list[TimedWord], list[int]]:
+def is_hallucination_text(text: str) -> bool:
+    cleaned = text.strip()
+    if not cleaned:
+        return True
+    return bool(_HALLUCINATION_RE.search(cleaned))
+
+
+def segment_vocal_rms(audio, start: float, end: float, *, sr: int = 16000) -> float:
+    import numpy as np
+
+    i0 = max(0, int(start * sr))
+    i1 = min(len(audio), int(end * sr))
+    if i1 <= i0:
+        return 0.0
+    seg = audio[i0:i1]
+    return float(np.sqrt(np.mean(seg * seg)))
+
+
+def _extract_words(
+    segments,
+    *,
+    offset: float = 0.0,
+    audio=None,
+    sr: int = 16000,
+    min_rms: float = 0.012,
+) -> tuple[list[TimedWord], list[int]]:
     words: list[TimedWord] = []
     segment_breaks: list[int] = []
     for segment in segments:
+        seg_text = (getattr(segment, "text", "") or "").strip()
+        if is_hallucination_text(seg_text):
+            continue
+        if audio is not None and segment_vocal_rms(audio, float(segment.start), float(segment.end), sr=sr) < min_rms:
+            continue
         start_idx = len(words)
         segment_words = getattr(segment, "words", None)
         if segment_words:
@@ -55,11 +90,10 @@ def _extract_words(segments, *, offset: float = 0.0) -> tuple[list[TimedWord], l
                         )
                     )
         else:
-            text = (segment.text or "").strip()
-            if text:
+            if seg_text:
                 words.append(
                     TimedWord(
-                        word=text,
+                        word=seg_text,
                         start=round(float(segment.start) + offset, 3),
                         end=round(float(segment.end) + offset, 3),
                     )
@@ -249,13 +283,15 @@ def transcribe(wav_file: Path) -> Transcript:
     audio = load_transcription_audio(wav_file)
     segments, info = model.transcribe(
         audio,
+        beam_size=2,
         vad_filter=False,
         word_timestamps=True,
         condition_on_previous_text=False,
         no_speech_threshold=0.75,
         compression_ratio_threshold=2.2,
+        hallucination_silence_threshold=1.5,
     )
-    words, segment_breaks = _extract_words(segments)
+    words, segment_breaks = _extract_words(segments, audio=audio)
     language = getattr(info, "language", None)
     probability = getattr(info, "language_probability", None)
     if not isinstance(language, str) or not language.strip():
@@ -276,13 +312,15 @@ def transcribe(wav_file: Path) -> Transcript:
             slice_segs, _ = model.transcribe(
                 audio[i0:i1],
                 language=lang,
+                beam_size=2,
                 vad_filter=False,
                 word_timestamps=True,
                 condition_on_previous_text=False,
                 no_speech_threshold=0.75,
                 compression_ratio_threshold=2.2,
+                hallucination_silence_threshold=1.5,
             )
-            slice_words, _ = _extract_words(slice_segs, offset=s0)
+            slice_words, _ = _extract_words(slice_segs, offset=s0, audio=audio[i0:i1])
             for rw in slice_words:
                 if not any(es < rw.end and rw.start < ee for es, ee in existing_intervals):
                     recovered.append(rw)

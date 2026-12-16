@@ -5,6 +5,7 @@ from unittest.mock import patch
 from utakit.lyrics import (
     detect_language_from_text,
     fetch_lrclib_lyrics,
+    fetch_syncedlyrics,
     parse_lyrics_text,
     segment_asr_words,
 )
@@ -85,3 +86,22 @@ class LyricsTest(unittest.TestCase):
     def test_fetch_lrclib_handles_network_error(self) -> None:
         with patch("utakit.lyrics._lrclib_get_json", side_effect=TimeoutError("timed out")):
             self.assertIsNone(fetch_lrclib_lyrics("Probably", "YOASOBI"))
+
+    def test_segment_asr_words_caps_cjk_length_and_splits_punctuation(self) -> None:
+        chars = "白いドレス着て透ける肌を浸すべきなんだの。"
+        words = tuple(TimedWord(ch, i * 0.2, (i + 1) * 0.2) for i, ch in enumerate(chars))
+        drafts = segment_asr_words(words, "ja")
+        self.assertGreaterEqual(len(drafts), 2)
+        for d in drafts:
+            self.assertLessEqual(len(d.text), 19)
+
+    def test_fetch_syncedlyrics_strips_credits_and_verifies_script(self) -> None:
+        lrc = "[00:01.00] 作詞：Sucrette\n[00:10.00] 白いドレス着て\n[00:14.00] 透ける肌\n"
+        with patch("syncedlyrics.search", return_value=lrc):
+            drafts = fetch_syncedlyrics("Momo", "Sucrette", expected_language="ja")
+        self.assertIsNotNone(drafts)
+        assert drafts is not None
+        self.assertEqual([d.text for d in drafts], ["白いドレス着て", "透ける肌"])
+
+        with patch("syncedlyrics.search", return_value="[00:10.00] Shiroi doresu"):
+            self.assertIsNone(fetch_syncedlyrics("Momo", "Sucrette", expected_language="ja"))

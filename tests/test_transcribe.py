@@ -1,9 +1,15 @@
+from types import SimpleNamespace
 import unittest
 
 import numpy as np
 
 from utakit.song import TimedWord
-from utakit.transcribe import clean_timestamps, find_uncovered_vocal_spans
+from utakit.transcribe import (
+    _extract_words,
+    clean_timestamps,
+    find_uncovered_vocal_spans,
+    is_hallucination_text,
+)
 
 
 class TranscribePostProcessTest(unittest.TestCase):
@@ -46,3 +52,35 @@ class TranscribePostProcessTest(unittest.TestCase):
         self.assertEqual(len(spans), 1)
         self.assertAlmostEqual(spans[0][0], 3.0, places=1)
         self.assertAlmostEqual(spans[0][1], 10.0, places=1)
+
+    def test_is_hallucination_text_and_extract_words_filtering(self) -> None:
+        self.assertTrue(is_hallucination_text("作詞・作曲・編曲初音ミク"))
+        self.assertTrue(is_hallucination_text("ご視聴ありがとうございました"))
+        self.assertFalse(is_hallucination_text("白いドレス着て"))
+
+        sr = 16000
+        audio = np.zeros(10 * sr, dtype=np.float32)
+        audio[4 * sr : 6 * sr] = 0.15  # vocal active only at 4s..6s
+
+        segments = [
+            SimpleNamespace(
+                text="作詞・作曲・編曲初音ミク",
+                start=4.0,
+                end=5.0,
+                words=[SimpleNamespace(word="作詞", start=4.0, end=5.0)],
+            ),
+            SimpleNamespace(
+                text="無音の幻聴",
+                start=0.5,
+                end=1.5,
+                words=[SimpleNamespace(word="無音", start=0.5, end=1.5)],
+            ),
+            SimpleNamespace(
+                text="白い",
+                start=4.2,
+                end=4.8,
+                words=[SimpleNamespace(word="白い", start=4.2, end=4.8)],
+            ),
+        ]
+        words, _ = _extract_words(segments, audio=audio, sr=sr)
+        self.assertEqual([w.word for w in words], ["白い"])
